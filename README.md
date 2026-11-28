@@ -178,8 +178,8 @@ The completion reports and batch reports under `docs/` record what was claimed a
 
 ## Contributing
 
-- Branch from `sprint-2/cytoscape`, one branch per unit of work.
-- Use Conventional Commits: `type(scope): subject`, with a body.
+- Work on a branch and land it through a pull request; do not commit to `main` directly. The branch, commit and merge rules are in the "Git and GitHub" section of [AGENTS.md](AGENTS.md).
+- Use small Conventional Commits: `type(scope): subject`.
 - Run pytest, ruff, the frontend unit tests, ESLint and the build before merging. CI does not run all of them.
 - When a change fixes something listed as broken here, in `AGENTS.md` or in `docs/repo-map.md`, update that text in the same change.
 

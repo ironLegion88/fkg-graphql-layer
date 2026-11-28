@@ -1,6 +1,6 @@
 # Agent Guide — FKG GraphQL Layer
 
-Read this first. It is deliberately short. Last verified 2026-11-28 at commit `4fb5516` on `sprint-2/cytoscape`.
+Read this first. Last verified 2026-11-28 against the code at commit `4fb5516`.
 
 ## What this is
 
@@ -13,6 +13,7 @@ A FastAPI + Strawberry GraphQL facade over RDF/OWL data in an embedded PyOxigrap
 3. **`docs/schema.graphql`** — the API contract (generated; 21 queries, no mutations). Read this instead of the 1,097-line `api/graphql_schema.py` when you only need field names and shapes.
 4. **`docs/project-status-2026-11-21.md`** — what is broken, grouped by root cause (C1–C14). Read section 2 before touching the area you are working in.
 5. **`docs/ontology-graph-explorer-requirements.md`** — only to look up the text of a requirement ID.
+6. **`docs/next-steps.md`** — work in progress, parked owner decisions and long-run objectives.
 
 `README.md` is the human quick start and repeats less than this file. Do not start from the completion reports or the batch reports. See "Trust" below.
 
@@ -79,10 +80,65 @@ frontend (App.tsx state → api/graph.ts) ──GraphQL──▶ api/graphql_sch
 - **Python:** `from __future__ import annotations`, type hints, frozen `slots=True` dataclasses for domain objects, Pydantic v2 for config, async repository methods that wrap blocking store calls in `asyncio.to_thread`, Protocols for ports.
 - **TypeScript:** strict, `noUnusedLocals`, `noUnusedParameters`, `verbatimModuleSyntax` (use `import type`).
 - **Tests:** backend prefers fakes (`tests/fakes.py`) over mocks. Frontend unit tests sit beside the code as `*.test.ts(x)`.
-- **Commits:** Conventional Commits, `type(scope): subject`, with a body. Do not commit, push or switch branches unless asked.
-- **Branches:** one branch per batch off `sprint-2/cytoscape`, merged back with `--no-ff`. `main` is four months behind and holds none of this work.
+- **Git and GitHub:** see the section below. It replaces the older per-batch branch rules in the sprint documents.
 - **Per batch:** a report in `docs/batch-reports/` and an update to the sprint's agent-context document.
 - **Per change:** update the guide files it makes stale (see "Keeping these files useful"). In particular, remove any trap you fixed.
+
+## Git and GitHub
+
+**Follow the owner's global git and GitHub preferences** (the user-level `CLAUDE.md`, or the equivalent file for the tool in use). They govern commit messages, issues, branches, pull requests and merges. If anything here differs from them, the global file wins; if something is covered by neither, ask.
+
+How they apply to this repository:
+
+- **Integration branch:** `main`. There is no `develop` branch. Never commit to `main` directly and never merge into it locally; land work through a pull request merged on GitHub with a merge commit, never a fast-forward, squash or rebase.
+- **State on 2026-11-28:** `main` still holds only the July prototype and `sprint-2/cytoscape` holds all later work. Bringing that into `main` is the first pending task in `docs/next-steps.md`. Delete this bullet when it is done.
+- **Issues and branches:** open a GitHub issue before non-trivial work, then branch as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`, lowercase and hyphenated. Prefer one branch per work stream or milestone over one per small task, and keep at most one or two branches open.
+- **Commits:** small, scoped Conventional Commits. Keep the subject at 50 characters or fewer. Add a body only when it says something the subject does not; write it as bullets, one line each, not hard-wrapped. No co-author or AI-attribution trailers.
+- **Before each commit:** check the staged paths and the staged diff. Keep the commit to its reviewed task and leave unrelated changes alone.
+- **Merge commits:** a Conventional Commit subject of 50 characters or fewer with a bullet-list body summarising the branch. Delete the branch after it merges.
+- **Ask first:** merging into `main`, force-pushing, deleting remote branches, or anything else hard to undo.
+- **`gh` must be logged in** for issues and pull requests. If `gh auth status` fails, push the branch, write the issue and pull-request text to a file, and ask the owner to log in. Do not fall back to a local merge.
+
+The older rules in `docs/sprint-2-agent-context.md` §5.4 (a branch per batch off the sprint baseline, local `--no-ff` merges, 72-character subjects, a fixed scope list) no longer apply.
+
+## Independent development workflow
+
+Use five separate agent instances for planned work. Each reads `docs/repo-map.md` before exploring; give delegates that path instead of describing the layout again. Stagger agents if concurrency is limited. Ask the owner before substituting a requested model or reasoning level. Use the column for the tool in use.
+
+| Role | Claude Code | Codex | Responsibility |
+| --- | --- | --- | --- |
+| Orchestrator | Sonnet 5.5 Medium | GPT-6.1 Terra Medium | Owns owner decisions, task assignment, integration, milestone handoffs, and the record of who produced, reviewed and verified each deliverable. |
+| Planner | Opus 5.5 Medium | GPT-6.2 Sol Medium | Reads the sources independently. Specifies reviewed tasks and exit criteria, designs tests and benchmarks, and owns analysis. |
+| Reviewer | Opus 5.5 Medium | GPT-6.2 Sol Medium | Independently checks the plan, the exact implementation changes and the evidence against the code, the requirements and the approvals. Reports findings to the Orchestrator. |
+| Implementer | Sonnet 5.5 Medium | GPT-6.1 Terra Medium | Applies reviewed changes, owns environment setup (store builds, servers, fixtures), and provides the exact diff or commit and the commands to reproduce. |
+| QA | Sonnet 5.5 Medium | GPT-6.1 Terra Medium | Derives its own checks and verifies the exact revision and the milestone evidence against the real stack. Reports reproducible findings. |
+
+Terra corresponds to Sonnet 5.5 and Sol to Opus 5.5, at the same effort.
+
+Keep authorship, review and QA separate: the agent that wrote something does not review or verify it. This repository's history is the reason. Implementation, tests, report and merge once came from one hand within minutes, and the report did not match the code.
+
+### Handoffs
+
+- Do not rewrite one agent's output into a new brief. When an agent finishes, ask that same agent for its handoff in the form the next role needs: relevant source paths, approved decisions, the exact revision or artifacts, findings with evidence, and what is expected next. Pass it on unchanged.
+- The Orchestrator adds only what the producing agent cannot know, such as a new owner decision, as a short addendum.
+- Point to files, commits and run directories instead of pasting their contents.
+- Every finding carries its basis: executed, read in code, or not verified. Name what it ran against: the real API on a named store, or the mocked API. A result from the mocked API is not evidence about the backend.
+
+### Context and usage
+
+- Keep each agent's context small. Give a delegate one bounded task, have it read only what it needs, and have it return a summary with file paths, not long logs or whole files. Cap command output with filters or tails and save the full output under `.data/runs/<date>-<task>/` (gitignored).
+- Reuse an agent across related steps, such as the Reviewer on a plan and its revisions, or QA across rounds of one milestone, by messaging the same instance. Send follow-ups close together so the prompt cache stays warm. Do not keep one alive across unrelated tasks.
+- Retire an agent and start a fresh one when its context nears half the window, when the task changes, or when stale material would mislead it. Have it write a handoff for its successor first.
+- Do not poll. Wait for task notifications; schedule checks only for external state such as CI.
+- Keep the Orchestrator thin. It routes decisions and summaries and delegates reading, analysis and implementation.
+- Batch questions for the owner (approvals, a `gh` login, data-rights questions) so their attention is used once.
+
+### Findings and milestones
+
+- **Major QA finding:** QA reports reproduction steps, expected behaviour and the affected requirement or contract. The Planner writes a short remediation plan with regression checks. The Reviewer checks that plan independently before the Implementer applies it. QA verifies the resulting revision.
+- **Undocumented decisions** go to the owner before they are adopted.
+- **Milestone handoff:** report the exact revision, what ran against which backend and store, where the evidence is stored, the independent review and QA results, and the remaining approvals or blockers.
+- **The owner approves** every merge into `main` and any release, tag or submission.
 
 ## Traps that cost time
 
@@ -112,7 +168,7 @@ The tag in brackets is the root-cause ID in `docs/project-status-2026-11-21.md`,
 11. **Tests in `tests/test_reasoning_providers.py` need Java** on PATH.
 12. **Other branches are checked out in worktrees** under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/`. Use `git log` / `git show` / `git diff`, not checkout.
 13. **`api.ps1` holds a secret.** It is gitignored. Do not read, print or commit it.
-14. **`gh` is not authenticated** here; pull-request and remote CI state cannot be read.
+14. **`gh` is not authenticated** (its stored token was invalid on 2026-11-28). Issues, pull requests and remote CI state are out of reach until the owner runs `gh auth login`. Plain `git push` and `git ls-remote` work.
 
 ## Keeping these files useful
 
@@ -123,4 +179,5 @@ A change is not finished until the guide files agree with it.
 - **`docs/schema.graphql`:** when you change `api/graphql_schema.py`, regenerate it with the command in its header.
 - **`README.md`:** its "Status" list and "What the tests do and do not cover" list mirror the traps above. Update them together.
 - **`docs/project-status-2026-11-21.md`:** leave it as a dated record. Write a new status report when the picture changes; do not edit the old one to match.
-- Keep this file under about 150 lines. Detail belongs in `docs/repo-map.md`.
+- **`docs/next-steps.md`:** tick off or remove work as it lands, and move answered decisions out of the parked list.
+- Keep this file under about 220 lines. Detail belongs in `docs/repo-map.md`.
