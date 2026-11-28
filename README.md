@@ -1,98 +1,188 @@
-# Food Knowledge Graph Prototype
+# Food Knowledge Graph — GraphQL Layer and Ontology Explorer
 
-A three-layer FastAPI and Strawberry facade over RDF/OWL knowledge graphs. The
-default runtime loads committed RDF sources into an embedded PyOxigraph store;
-public GraphQL clients remain independent of the store and internal SPARQL.
+A GraphQL API over RDF/OWL knowledge graphs, and a browser application for exploring them.
 
-## Layers
+- **Backend:** FastAPI and Strawberry GraphQL over an embedded PyOxigraph store. Stores are built offline from ontology files and opened read-only by the API.
+- **Frontend:** a React and TypeScript explorer in `frontend/`, with a Cytoscape.js detail canvas, a cosmos.gl class overview, a semantic inspector, path finding, entity comparison and saved sessions.
 
-- `api/graphql_schema.py`: Stable public Strawberry types and resolvers.
-- `services/graph_service.py`: Database-neutral domain orchestration.
-- `adapters/oxigraph/`: Default embedded RDF retrieval implementation.
-- `services/graph_retrieval.py`: Temporary GraphDB parity and rollback adapter.
-- `ingestion/`: Reproducible RDF loading and semantic materialization.
-- `domain/models.py`: Shared, database-neutral objects between layers.
-- `frontend/`: React graph explorer with Cytoscape visualization.
+The ontology is swappable. The repository ships the W3C Wine ontology as the default dataset, a Pizza ontology, and a synthetic Indian Food ontology fixture.
 
-## Configure and run
+## Status
 
-Install the project, build the embedded store, and run the API:
+**In development. Not ready for use beyond local evaluation.**
+
+The working branch is `sprint-2/cytoscape`; `main` holds only the July prototype. An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. The main open problems:
+
+- Overview drill-down, multi-hop traversal and "Load more" do not work correctly.
+- The 500-node / 1,000-edge canvas limit can be bypassed by shared links and restored sessions.
+- The consistency panel and the "Why?" explanation panel show status that was never computed.
+- Builds with the OWL 2 DL reasoner (`hermit` profile) fail, and no consistency check runs on the profiles that do build.
+- There is no authentication.
+- Browser tests run against a mocked API, so they do not test the backend.
+
+Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
+
+## Requirements
+
+- Python 3.11 or newer. (`pyproject.toml` says 3.10, but the code uses `typing.NotRequired` and `asyncio.timeout`. CI uses 3.12.)
+- Node.js 20.19 or newer, or 22.12 or newer.
+- Java on `PATH`, only for the three HermiT tests in `tests/test_reasoning_providers.py`.
+
+Commands below are for Windows PowerShell, run from the repository root unless stated.
+
+## Quick start
+
+Install the backend and build the default store:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]" ruff
 .\.venv\Scripts\python.exe -m ingestion.build_store `
   --manifest config\rdf-sources.yaml `
   --output .data\oxigraph
-$env:GRAPH_BACKEND = "oxigraph"
-$env:RDF_STORE_PATH = ".data/oxigraph"
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
-The GraphQL explorer is available at `http://127.0.0.1:8000/graphql`.
+The build is content-addressed: it writes `.data\oxigraph\builds\<build-id>\` and points `.data\oxigraph\current.json` at it. Building always makes the new build the active one.
 
-The store builder creates content-addressed builds, materializes the configured
-`rdfs-wine-parity` profile, and atomically updates `.data/oxigraph/current.json`.
-Generated store data is ignored by Git.
-
-## Graph explorer
-
-Start the backend in one PowerShell terminal:
+Start the API:
 
 ```powershell
-$env:GRAPH_BACKEND = "oxigraph"
-$env:RDF_STORE_PATH = ".data/oxigraph"
-$env:FRONTEND_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload
+.\.venv\Scripts\python.exe -m uvicorn main:app --port 8000
 ```
 
-Then start the frontend in a second terminal:
+- GraphQL endpoint: `POST http://127.0.0.1:8000/graphql`
+- Liveness: `GET /health`
+- Readiness, with build metadata: `GET /health/readiness`
+
+Start the explorer in a second terminal:
 
 ```powershell
 Set-Location frontend
 npm install
-npx vite --host=127.0.0.1 --port=5173
+npm run dev
 ```
 
-Open `http://127.0.0.1:5173` to search entities, inspect labelled graph edges,
-and expand relationships. The frontend expects the API at
-`http://localhost:8000/graphql`; override it with `VITE_GRAPHQL_URL` when
-needed. See [frontend/.env.example](frontend/.env.example).
+Open `http://localhost:5173`. The frontend calls `http://localhost:8000/graphql` unless `VITE_GRAPHQL_URL` is set (see `frontend/.env.example`). The API accepts browser requests only from the origins listed in `FRONTEND_ORIGINS`.
 
-The public API provides bounded cursor expansion. A graph relationship preserves
-its canonical RDF direction and predicate:
+## Using the API
+
+The full schema is in [docs/schema.graphql](docs/schema.graphql). Field names are snake_case. There are 21 queries and no mutations.
+
+Search, then expand one page of an entity's neighbourhood:
 
 ```graphql
+query Search {
+  search(options: { query: "chardonnay", limit: 5 }) {
+    total_matches
+    entities { id label }
+  }
+}
+
 query Explore($id: ID!, $cursor: String) {
   expand_graph(
     id: $id
-    options: {node_limit: 50, edge_limit: 100, cursor: $cursor}
+    options: { node_limit: 50, edge_limit: 100, cursor: $cursor, include_inferred: true }
   ) {
     nodes { id label }
-    relationships { relation source { id } target { id } }
+    relationships {
+      relation
+      source { id }
+      target { id }
+      is_inferred
+      source_graph
+    }
     page_info { truncated next_cursor }
   }
 }
 ```
 
-## GraphDB parity and rollback
+A relationship keeps its RDF direction and predicate. `is_inferred` is true when the triple came from the reasoning step and not from the source ontology.
 
-GraphDB is no longer the default runtime. It remains available during migration
-for parity checks and emergency rollback:
+## Using a different ontology
+
+Two files describe an ontology, and they are separate:
+
+| File | Used by | Describes |
+|---|---|---|
+| Build manifest, for example `config/rdf-sources.yaml` | `ingestion.build_store` | Source files, formats, target graphs, allowed imports, reasoning profile |
+| Runtime profile, for example `config/wine-profile.yaml` | The API, through `ONTOLOGY_PROFILE` | Prefixes, label predicates, searchable classes, traversable predicates, categories and colours, limits |
+
+Profiles exist for Wine (`config/wine-profile.yaml`), Pizza (`config/pizza-profile.yaml`) and the Food fixture (`fixtures/food_profile.json`). Only Wine has a committed build manifest; for the others you write one. Build into a separate directory and point the API at it:
 
 ```powershell
-$env:GRAPH_BACKEND = "graphdb"
-$env:GRAPHDB_BASE_URL = "http://localhost:7200"
-$env:GRAPHDB_REPOSITORY = "wine"
-$env:GRAPHDB_ENDPOINT_ID = "wine-v2"
-.\.venv\Scripts\python.exe -m uvicorn main:app --reload
+$env:RDF_STORE_PATH = "C:\path\to\other-store"
+$env:ONTOLOGY_PROFILE = "fixtures/food_profile.json"
+.\.venv\Scripts\python.exe -m uvicorn main:app --port 8000
 ```
 
-See [GRAPHDB_SETUP.md](GRAPHDB_SETUP.md) for the archived endpoint setup and
-[docs/benchmarks/owl-store-parity.md](docs/benchmarks/owl-store-parity.md) for
-the current semantic and latency comparison.
+Reasoning profiles are `none`, `rdfs-wine-parity` (subclass and type closure, plus inverse and symmetric properties) and `hermit`. Use one of the first two; `hermit` builds currently fail.
 
-## Migration documentation
+Other operator commands:
 
-- [Analysis](docs/owl-store-migration-analysis.md)
-- [Requirements](docs/owl-store-migration-requirements.md)
-- [Implementation plan](docs/owl-store-migration-implementation-plan.md)
+```powershell
+.\.venv\Scripts\python.exe -m ingestion.lifecycle --output .data\oxigraph list
+.\.venv\Scripts\python.exe -m ingestion.lifecycle --output .data\oxigraph promote <build-id>
+```
+
+`backup`, `restore` and `rollback` also exist. `rollback` only works after a `promote`, not after a plain build.
+
+## Tests
+
+```powershell
+# Backend
+.\.venv\Scripts\python.exe -m pytest          # 146 tests
+.\.venv\Scripts\python.exe -m ruff check .
+
+# Frontend, from frontend\
+npm test                                      # 142 unit tests (vitest)
+npx eslint .
+npm run build
+npx playwright test                           # 32 browser tests
+```
+
+What the tests do and do not cover:
+
+- The browser tests replace the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). They do not start or call the backend.
+- The frontend unit tests render components to static markup. They do not click, type or run effects.
+- CI (`.github/workflows/ci.yml`) runs ruff, pytest, the unit tests and the build. It does not run ESLint or the browser tests.
+
+## Layout
+
+```text
+main.py              FastAPI app and health endpoints
+api/                 GraphQL schema and query-safety limits
+services/            Service facade, error types, backend selection
+domain/              Models, ports, pagination, profile schema
+adapters/oxigraph/   PyOxigraph repositories (all SPARQL lives here)
+ingestion/           Offline store build, reasoning, lifecycle commands
+config/              Wine build manifest; Wine and Pizza profiles
+fixtures/            Synthetic Food ontology and its profile
+tests/               Backend tests
+frontend/            Explorer application, unit tests and browser tests
+docs/                Requirements, plans, status and reports
+```
+
+[docs/repo-map.md](docs/repo-map.md) lists every source file with its role and traces each feature through the layers.
+
+## Documentation
+
+| Document | What it is |
+|---|---|
+| [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md) | Current, code-verified status and known defects |
+| [docs/repo-map.md](docs/repo-map.md) | Where everything is |
+| [docs/schema.graphql](docs/schema.graphql) | The API schema, generated from the code |
+| [docs/ontology-graph-explorer-requirements.md](docs/ontology-graph-explorer-requirements.md) | Product requirements (IDs such as `GE-006` refer to this) |
+| [AGENTS.md](AGENTS.md) | Working guide for coding agents and new contributors |
+
+The completion reports and batch reports under `docs/` record what was claimed at the time. Several of those claims do not hold; read them with the status report beside them.
+
+## Contributing
+
+- Branch from `sprint-2/cytoscape`, one branch per unit of work.
+- Use Conventional Commits: `type(scope): subject`, with a body.
+- Run pytest, ruff, the frontend unit tests, ESLint and the build before merging. CI does not run all of them.
+- When a change fixes something listed as broken here, in `AGENTS.md` or in `docs/repo-map.md`, update that text in the same change.
+
+## Legacy GraphDB backend
+
+Setting `GRAPH_BACKEND=graphdb` selects an older adapter for a GraphDB server (`services/graph_retrieval.py`, set up as described in [GRAPHDB_SETUP.md](GRAPHDB_SETUP.md)). It has not kept up with the API: it lacks search, expansion preview, path finding and comparison. Treat it as historical.
