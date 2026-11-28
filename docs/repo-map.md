@@ -358,7 +358,9 @@ All of `docs/` together is about 13,000 lines. Open a document only for the reas
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 188 | Human quick start, honest status, API examples | Rewritten 2026-11-28 from the code |
-| `AGENTS.md` | 126 | Commands, conventions, traps | Maintained; see its rules for removing fixed traps |
+| `AGENTS.md` | 183 | Commands, conventions, git rules, the five-role workflow, traps | Maintained; see its rules for removing fixed traps |
+| `docs/next-steps.md` | 113 | Work under way, parked owner decisions, long-run objectives | Maintained by whoever lands work |
+| `docs/next-agent-prompt.md` | 78 | The brief for the session after 2026-11-28 | One-off; delete when its three tasks are done |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 
 Requirement-ID prefixes: `PG` goals, `UW` user workflows, `AR` architecture, `OP` ontology package, `RS` reasoning, `SM` semantic model, `GQ` GraphQL API, `SD` search, `GE` exploration, `SE` save/share/export, `RC` Cytoscape/cosmos renderers, `RO` Ontodia, `LS` large scale, `SC` security, `OR` operations, `AX` accessibility, `NF` non-functional, `TC` testing, `AC` acceptance criteria.
