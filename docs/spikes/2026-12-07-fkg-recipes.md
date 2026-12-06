@@ -3,13 +3,13 @@
 - **Date:** 2026-12-07
 - **Branch / Baseline:** `feat/3-fkg-recipes-spike` off `main` (`a0de6d8`)
 - **Active Build Tested:** `2ea6a3eea90a8724000c` (`241,805` triples, `0` inferred, `reasoning_profile: none`)
-- **Evidence Basis Tags:** `[E]` executed against the live build/API/UI; `[R]` read in source code; `[N]` not verified.
+- **Evidence Basis Tags:** `[E]` executed against the live dataset, build, API, or UI; `[R]` read in code or repository docs; `[N]` not verified.
 
 ---
 
 ## 1. Purpose and Scope
 
-Evaluate whether the real Indian recipe and ingredient JSONL data from `D:\Ashoka\Summer 2026\Food Computing Lab\Web-App-for-FKG.in` forms a useful knowledge graph for this explorer, measure ingestion and query performance at 241k+ triples (`~66x` the default 3,648-quad Wine store and `~14.9x` the 16,263-triple synthetic Food fixture), observe known defects (`C1`, `C3`, `C4`, `C5`, `C7`, `C9`, `C11`, `C14`) under real scale, and outline integration options without committing raw recipe data or making cross-repo architectural decisions.
+Evaluate whether the Indian recipe and ingredient JSONL data from `D:\Ashoka\Summer 2026\Food Computing Lab\Web-App-for-FKG.in` forms a useful knowledge graph for this explorer, measure ingestion and query performance at `241,805` triples (`[E]`; `~66x` the `3,648`-quad default Wine store `[R]` and `~14.9x` the `16,263`-triple synthetic Food fixture `[R]`), observe known defects (`C1`, `C3`, `C4`, `C5`, `C7`, `C9`, `C11`, `C14`) under real scale, and outline integration options without committing raw recipe data or making cross-repo architectural decisions.
 
 ---
 
@@ -17,9 +17,9 @@ Evaluate whether the real Indian recipe and ingredient JSONL data from `D:\Ashok
 
 ### 2.1 Public Source Provenance and Data-Rights Status
 
-- **Upstream GitHub repository (`[E]` `gh repo view`):** `fkg-india/Web-App-for-FKG.in` (`https://github.com/fkg-india/Web-App-for-FKG.in`), visibility `PUBLIC`, `licenseInfo: null` (no license declared in GitHub metadata).
-- **Upstream recipe sources (`[E]` inspected JSONL `url` fields):** Recipe records retain external `url` values pointing to third-party recipe publishers (for example `archanaskitchen.com` and `vegrecipesofindia.com`), alongside internal IDs (`HFO:IND-[...]`).
-- **Data-rights posture (`[R]` `docs/next-steps.md` §4 #12):** Lab buy-in, licensing, and redistribution rights remain a parked owner decision. During this spike, `Web-App-for-FKG.in` was kept strictly read-only, zero raw recipe data was committed to git, and all generated Turtle and Oxigraph store files remain in gitignored `.data/fkg-spike/`.
+- **Upstream GitHub repository (`[E]` `gh repo view`):** `fkg-india/Web-App-for-FKG.in` (`https://github.com/fkg-india/Web-App-for-FKG.in`), visibility `PUBLIC`, `licenseInfo: null` (no license declared in GitHub repo metadata).
+- **Upstream recipe sources (`[E]` inspected JSONL `url` fields):** Recipe records retain external `url` values pointing to third-party recipe sites (for example `archanaskitchen.com` and `vegrecipesofindia.com`), alongside internal IDs (`HFO:IND-[...]`).
+- **Data-rights and git-hygiene posture (`[R]` `docs/next-steps.md` §4 #12):** Data rights for using the recipe dataset in this project are settled, and the JSONL sources are publicly tracked in `fkg-india/Web-App-for-FKG.in`. Lab collaboration and joint authorship remain parked (`docs/next-steps.md` §4 #12). During this spike, `Web-App-for-FKG.in` remained read-only and derived Turtle/store files stay untracked under gitignored `.data/fkg-spike/` to keep git clean.
 
 ### 2.2 Dataset Files (`[E]` measured on disk)
 
@@ -36,30 +36,30 @@ Evaluate whether the real Indian recipe and ingredient JSONL data from `D:\Ashok
 ## 3. RDF/OWL Mapping Summary (`scripts/convert_fkg_recipes.py`)
 
 - **Ontology & Prefix:** Ontology IRI `https://fkg-india.org/ontology/recipes`, prefix `fkg:` = `https://fkg-india.org/ontology/recipes#`, plus `owl:`, `rdfs:`, `rdf:`, `xsd:`, `skos:`.
-- **TBox (`01-schema.ttl`, 83 triples):**
-  - **5 `owl:Class` definitions:** `fkg:Recipe`, `fkg:Ingredient`, `fkg:Cuisine`, `fkg:Diet`, `fkg:Course` (`Difficulty` was kept as a datatype property rather than an empty-heavy class because `8,684 / 9,669` recipes have `"NA"`).
-  - **5 `owl:ObjectProperty` definitions:** `fkg:hasIngredient` (`Recipe -> Ingredient`), `fkg:hasCuisine` (`Recipe -> Cuisine`), `fkg:belongsToDiet` (`Recipe -> Diet`), `fkg:hasCourse` (`Recipe -> Course`), `fkg:hasReplacement` (`Ingredient -> Ingredient`).
-  - **8 `owl:DatatypeProperty` definitions (domain `fkg:Recipe`):** `prepTimeMinutes`, `cookTimeMinutes`, `fermentTimeMinutes`, `totalTimeMinutes` (`xsd:integer`), plus `difficulty`, `servings`, `sourceUrl`, `externalId` (`xsd:string`).
-- **Key Conversion & Hygiene Rules:**
-  - Line-by-line JSONL streaming (`rstrip("\r\n")`, never `str.splitlines()`, avoiding splits on embedded `\u2028`/`\u2029`).
-  - Uniform `_as_list()` handling for scalar-or-list fields (required for merged record `#6451`) and filtering of `"NA"` / empty strings.
-  - Deterministic IRIs via `mint_iri(kind_prefix, unique_key, display_hint)` using lowercase ASCII slug (`<= 48` chars) + 10-hex SHA-256 suffix.
-  - Single `rdfs:label` per resource (`@hi` for Devanagari without ASCII letters, `@en` for non-Devanagari, untagged `xsd:string` for mixed Hindi/English titles such as `"दूध दूधी रेसिपी - Doodh Dudhi (Recipe In Hindi)"`).
-  - Canonical `ingredients.jsonl` rows merged case-insensitively (`3,707` canonical keys after dropping `66` punctuation/noise rows); all cleaned synonyms emitted as `skos:altLabel` (`1,209`), while auto-linking (`hasIngredient` and `hasReplacement`) uses ONLY direct canonical keys or the `767` unambiguous synonyms (`178` ambiguous synonyms excluded from auto-linking).
-  - Dangling-target guard on `fkg:hasReplacement`: `978` resolved edges emitted; `258` unresolved/self-loop targets dropped; mojibake such as `"â0. vanilla essence"` filtered while preserving valid UTF-8 (`"French Gâteaux"`).
-  - Prose fields (`instructions`, `ingredient_description`, `hasNotes`, `updated_recipes.jsonl.description`, `*_str`) excluded; `rdfs:comment` on `Recipe` composed solely from structured metadata and capped at 120 characters.
-  - Split across 4 Turtle files in `.data/fkg-spike/rdf/` with a `< 45 MB` converter assertion to satisfy the 50 MB per-source cap in `ingestion/security.py:40`.
+- **TBox (`01-schema.ttl`, `83` triples `[E]`):**
+  - **5 `owl:Class` definitions (`[R]` `scripts/convert_fkg_recipes.py`):** `fkg:Recipe`, `fkg:Ingredient`, `fkg:Cuisine`, `fkg:Diet`, `fkg:Course` (`Difficulty` was kept as a datatype property rather than an empty-heavy class because `8,684 / 9,669` recipes contain `"NA"` in raw `difficulty` — `8,683` scalar `"NA"` plus merged record `#6451` `["NA", "Moderate"]`, leaving `8,683` without a non-NA difficulty and `986` emitting `fkg:difficulty` `[E]`).
+  - **5 `owl:ObjectProperty` definitions (`[R]`):** `fkg:hasIngredient` (`Recipe -> Ingredient`), `fkg:hasCuisine` (`Recipe -> Cuisine`), `fkg:belongsToDiet` (`Recipe -> Diet`), `fkg:hasCourse` (`Recipe -> Course`), `fkg:hasReplacement` (`Ingredient -> Ingredient`).
+  - **8 `owl:DatatypeProperty` definitions (domain `fkg:Recipe` `[R]`):** `prepTimeMinutes`, `cookTimeMinutes`, `fermentTimeMinutes`, `totalTimeMinutes` (`xsd:integer`), plus `difficulty`, `servings`, `sourceUrl`, `externalId` (`xsd:string`).
+- **Key Conversion & Hygiene Rules (`[R]` `scripts/convert_fkg_recipes.py`, `[E]` full-dataset run):**
+  - Line-by-line JSONL streaming (`rstrip("\r\n")`, never `str.splitlines()`, avoiding splits on embedded `\u2028`/`\u2029`) (`[R]`).
+  - Uniform `_as_list()` handling for scalar-or-list fields (required for merged record `#6451` `[E]`) and filtering of `"NA"` / empty strings (`[R]`).
+  - Deterministic IRIs via `mint_iri(kind_prefix, unique_key, display_hint)` using lowercase ASCII slug (`<= 48` chars) + 10-hex SHA-256 suffix (`[R]`).
+  - Single `rdfs:label` per resource (`@hi` for Devanagari without ASCII letters, `@en` for non-Devanagari, untagged `xsd:string` for mixed Hindi/English titles such as `"दूध दूधी रेसिपी - Doodh Dudhi (Recipe In Hindi)"`) (`[R]`, `[E]`).
+  - Canonical `ingredients.jsonl` rows merged case-insensitively (`3,707` canonical keys after dropping `66` punctuation/noise rows `[E]`); all cleaned synonyms emitted as `skos:altLabel` (`1,209` `[E]`), while auto-linking (`hasIngredient` and `hasReplacement`) uses ONLY direct canonical keys or the `767` unambiguous synonyms (`171` post-cleaning ambiguous synonyms out of `938` cleaned unique synonyms excluded from auto-linking `[E]`).
+  - Dangling-target guard on `fkg:hasReplacement`: `978` resolved edges emitted; `258` unresolved/self-loop targets dropped (`[E]`); mojibake such as `"â0. vanilla essence"` filtered while preserving valid UTF-8 (`"French Gâteaux"`) (`[R]`, `[E]`).
+  - Prose fields (`instructions`, `ingredient_description`, `hasNotes`, `updated_recipes.jsonl.description`, `*_str`) excluded; `rdfs:comment` on `Recipe` composed solely from structured metadata and capped at 120 characters (`[R]`).
+  - Split across 4 Turtle files in `.data/fkg-spike/rdf/` with a `< 45 MB` converter assertion (`[R]`) to satisfy the `50 MB` per-source cap in `ingestion/security.py:40` (`[R]`).
 
 ---
 
 ## 4. Build and Storage Measurements (`[E]`)
 
-Logs saved under `.data/runs/2026-12-07-fkg-spike/convert.json` and `build_store.json`.
+Logs saved under `.data/runs/2026-12-07-fkg-spike/convert.json`, `build_store.json`, and `timing.log`.
 
 | Metric | Value | Notes |
 |---|---:|---|
-| Converter wall-clock time | 3,133.7 ms | `scripts.convert_fkg_recipes` (`[E]`) |
-| Store build wall-clock time | 10,454 ms | `ingestion.build_store --manifest config\fkg-spike-sources.yaml --output .data\fkg-spike\store` (`[E]`) |
+| Converter wall-clock time | 3,256 ms | `scripts.convert_fkg_recipes` (`[E]` `timing.log`) |
+| Store build wall-clock time | 11,223 ms | `ingestion.build_store --manifest config\fkg-spike-sources.yaml --output .data\fkg-spike\store --force` (`[E]` `timing.log`) |
 | Active build ID | `2ea6a3eea90a8724000c` | `reasoning_profile: none` (`[E]`) |
 | Total triples / inferred triples | 241,805 / 0 | `83` schema + `16,719` taxonomy/ingredients + `112,702` part-01 + `112,301` part-02 (`[E]`) |
 | Typed entity counts | 16,935 | `9,669` Recipe, `6,990` Ingredient (`3,707` catalog + `3,283` recipe-only), `135` Course, `127` Cuisine, `14` Diet (`[E]`) |
@@ -108,7 +108,7 @@ Verified with unmocked Chromium via `.data/runs/2026-12-07-fkg-spike/verify_ui.m
 3. **C4 — Semantic placeholders & missing datatype properties (`[E]` `benchmark.json`, `ui-02`, `ui-09`):**
    - `get_resource_metadata` returned `semantic_kind: "NAMED_INDIVIDUAL"` on `fkg:Recipe` (an `owl:Class`) and `fkg:hasIngredient` (an `owl:ObjectProperty`), `aliases: []` even on ingredients with `skos:altLabel`, `descriptions: []`, `source_graphs: []`, `build_id: null`.
    - `get_active_profile.predicates` returned `iri: null, label: null` on all 5 predicates.
-   - `get_class_instances` returned `kind: "NAMED_INDIVIDUAL"` instead of `"Recipe"`, and `Recipe` datatype properties (`prepTimeMinutes`, `cookTimeMinutes`, `totalTimeMinutes`, `servings`, `difficulty`, `sourceUrl`, `externalId`, totaling 38,370 triples) are invisible in the explorer UI.
+   - `get_class_instances` returned `kind: "NAMED_INDIVIDUAL"` instead of `"Recipe"`, and all 8 `Recipe` datatype properties (`prepTimeMinutes`: `9,391`, `cookTimeMinutes`: `9,140`, `fermentTimeMinutes`: `7`, `totalTimeMinutes`: `9,518`, `difficulty`: `986`, `servings`: `9,159`, `sourceUrl`: `9,670`, `externalId`: `9,670`, totaling `57,541` triples `[E]`; `9,670` on `sourceUrl`/`externalId` reflects merged record `#6451`) are invisible in the explorer UI.
 4. **C5 — Consistency text & path direction (`[E]` `ui-08`, `ui-10`):**
    - Because `inferred_count == 0`, `get_build_status` returned `consistency: "unknown"` (`Status: unknown`), yet `ConsistencyPanel` still rendered green reassurance cards `"All classes are satisfiable (0 unsatisfiable classes)"` and `"All OWL 2 constructs in profile are supported"` even though `reasoner_status` is `"none"`.
    - Highlighting the 2-hop `SUCCESS` path (`Achari Paneer Masala Recipe -> onions -> Achari Paneer Mini Bread Bowl With Cheesy Twist Recipe`) in `PathBuilder` rendered both step arrows identically and pushed a left-to-right edge chain onto the graph (`App.tsx:871-887`), whereas the second RDF triple points `Mini Bread Bowl -> hasIngredient -> onions`.
@@ -130,7 +130,7 @@ Verified with unmocked Chromium via `.data/runs/2026-12-07-fkg-spike/verify_ui.m
 ## 7. Dataset Quality Observations (`[E]`)
 
 - **Quantity/prep noise in `recipes.jsonl.ingredients`:** `3,283` of `6,990` `Ingredient` nodes came from `recipes.jsonl` tokens not matched to `ingredients.jsonl` because many recipe ingredient entries embed quantities and prep instructions (for example `"200 grams Paneer (Homemade Cottage Cheese)"`, `"1 1/2 teaspoon Butter (Salted)"`, `"0.25 teaspoon oil or ghee (clarified butter)"`).
-- **Source encoding/splitting artifacts:** `ingredients.jsonl` contained `66` empty/punctuation/fragment rows (`''`, `'`, `)`, `(adjust`, `only optional)`), 1 mojibake replacement (`"â0. vanilla essence"`), and `178` ambiguous synonyms; `recipes.jsonl` contained `429` `"Non Vegeterian"` diet typos and truncated HTML entity fragments in `cuisine` (for example `"Indian (Andhra &amp"` from splitting `"Indian (Andhra &amp; ...)"`).
+- **Source encoding/splitting artifacts:** `ingredients.jsonl` contained `66` empty/punctuation/fragment rows (`''`, `'`, `)`, `(adjust`, `only optional)`), 1 mojibake replacement (`"â0. vanilla essence"`), and `178` raw ambiguous synonyms (`171` post-cleaning); `recipes.jsonl` contained `429` `"Non Vegeterian"` diet typos and truncated HTML entity fragments in `cuisine` (for example `"Indian (Andhra &amp"` from splitting `"Indian (Andhra &amp; ...)"`).
 - **Duplicate/bilingual recipe entries:** `recipes.jsonl` contains paired English and bilingual Hindi-English records (such as `"Achari Paneer Masala Recipe"` and `"अचारी पनीर मसाला रेसिपी - Achari Paneer Masala Recipe"`) using separate language ingredient lists (`"onions"` vs `"प्याज"`), which limits cross-lingual ingredient connectivity unless aligned via `skos:altLabel` or canonical ingredient IDs.
 
 ---
@@ -139,6 +139,6 @@ Verified with unmocked Chromium via `.data/runs/2026-12-07-fkg-spike/verify_ui.m
 
 Consistent with `docs/next-steps.md` §4 (#6, #12, #13), the following are evaluated options rather than decisions:
 
-1. **Option A — Keep Repositories Separate; Link via GraphQL API / Deep-Link Parameter:** `Web-App-for-FKG.in` retains Typesense + LLM/Whisper search; `graphql_layer` serves the RDF knowledge graph (241k+ triples) as a graph-exploration and neighborhood backend. *Pre-requisites:* resolve data-rights/licensing (§4 #12), clean/normalize quantity-prefixed ingredient strings if higher ingredient recall is desired, and fix `C1`/`C3`/`C7` (bounded SPARQL `LIMIT` and `get_overview` caching/precomputation, since `search("recipes")` and `get_overview` currently take `4.2–4.5 s` p50).
-2. **Option B — Use the Converted Dataset as a Real Tier-S/M Performance & QA Fixture:** Keep `scripts/convert_fkg_recipes.py` (or a scrubbed subset once licensing is settled) as the local developer/benchmark dataset (`241,805` triples, real hubs of degree `3.4k–6.2k`, real `@hi`/`@en` labels) alongside `fixtures/food_ontology.owl` (`16,263` triples) to validate `C7` query-limit fixes before pursuing 10M-triple Tier-M targets (§4 #6).
+1. **Option A — Keep Repositories Separate; Link via GraphQL API / Deep-Link Parameter:** `Web-App-for-FKG.in` retains Typesense + LLM/Whisper search; `graphql_layer` serves the RDF knowledge graph (`241,805` triples) as a graph-exploration and neighborhood backend. *Pre-requisites:* settle cross-repo integration and lab collaboration/authorship (§4 #12–13), clean/normalize quantity-prefixed ingredient strings if higher ingredient recall is desired, and fix `C1`/`C3`/`C7` (bounded SPARQL `LIMIT` and `get_overview` caching/precomputation, since `search("recipes")` and `get_overview` currently take `4.2–4.5 s` p50).
+2. **Option B — Use the Converted Dataset as a Real Tier-S/M Performance & QA Fixture:** Keep `scripts/convert_fkg_recipes.py` (with derived RDF/store outputs kept in gitignored `.data/fkg-spike/`) as the local developer/benchmark dataset (`241,805` triples, real hubs of degree `3.4k–6.2k`, real `@hi`/`@en` labels) alongside `fixtures/food_ontology.owl` (`16,263` triples) to validate `C7` query-limit fixes before pursuing 10M-triple Tier-M targets (§4 #6).
 3. **Option C — Enrich the Graph Before Explorer Rollout:** Parse quantities/units out of `recipes.jsonl.ingredients` (or use `ingredient_description` structured keys where cleaner), link multilingual `skos:altLabel`s / `owl:sameAs` across Hindi and English ingredient pairs, and surface datatype properties (`prepTimeMinutes`, `cookTimeMinutes`, `servings`, `sourceUrl`) in `ResourceInspector` (`C4`).
