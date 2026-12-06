@@ -91,7 +91,6 @@ frontend (App.tsx state → api/graph.ts) ──GraphQL──▶ api/graphql_sch
 How they apply to this repository:
 
 - **Integration branch:** `main`. There is no `develop` branch. Never commit to `main` directly and never merge into it locally; land work through a pull request merged on GitHub with a merge commit, never a fast-forward, squash or rebase.
-- **State on 2026-11-28:** `main` still holds only the July prototype and `sprint-2/cytoscape` holds all later work. Bringing that into `main` is the first pending task in `docs/next-steps.md`. Delete this bullet when it is done.
 - **Issues and branches:** open a GitHub issue before non-trivial work, then branch as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`, lowercase and hyphenated. Prefer one branch per work stream or milestone over one per small task, and keep at most one or two branches open.
 - **Commits:** small, scoped Conventional Commits. Keep the subject at 50 characters or fewer. Add a body only when it says something the subject does not; write it as bullets, one line each, not hard-wrapped. No co-author or AI-attribution trailers.
 - **Before each commit:** check the staged paths and the staged diff. Keep the commit to its reviewed task and leave unrelated changes alone.
@@ -168,7 +167,6 @@ The tag in brackets is the root-cause ID in `docs/project-status-2026-11-21.md`,
 11. **Tests in `tests/test_reasoning_providers.py` need Java** on PATH.
 12. **Other branches are checked out in worktrees** under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/`. Use `git log` / `git show` / `git diff`, not checkout.
 13. **`api.ps1` holds a secret.** It is gitignored. Do not read, print or commit it.
-14. **`gh` is not authenticated** (its stored token was invalid on 2026-11-28). Issues, pull requests and remote CI state are out of reach until the owner runs `gh auth login`. Plain `git push` and `git ls-remote` work.
 
 ## Keeping these files useful
 

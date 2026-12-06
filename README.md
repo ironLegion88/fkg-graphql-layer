@@ -11,7 +11,7 @@ The ontology is swappable. The repository ships the W3C Wine ontology as the def
 
 **In development. Not ready for use beyond local evaluation.**
 
-The working branch is `sprint-2/cytoscape`; `main` holds only the July prototype. An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. The main open problems:
+An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. The main open problems:
 
 - Overview drill-down, multi-hop traversal and "Load more" do not work correctly.
 - The 500-node / 1,000-edge canvas limit can be bypassed by shared links and restored sessions.

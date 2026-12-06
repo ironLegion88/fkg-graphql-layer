@@ -1,6 +1,6 @@
 # Repository Map
 
-- **Verified against:** the code at commit `4fb5516` on branch `sprint-2/cytoscape`, on 2026-11-28.
+- **Verified against:** the code at commit `4fb5516` (merged into `main`), on 2026-11-28.
 - **Purpose:** let a reader find the right file without opening the wrong ones. Start at `AGENTS.md` in the repo root; come here for detail.
 
 Line counts and line anchors were read from the code at that commit. They drift. If an anchor is off, search for the symbol name. When the map and the code disagree, the code is right; please correct the map.
@@ -358,7 +358,7 @@ All of `docs/` together is about 13,000 lines. Open a document only for the reas
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 188 | Human quick start, honest status, API examples | Rewritten 2026-11-28 from the code |
-| `AGENTS.md` | 183 | Commands, conventions, git rules, the five-role workflow, traps | Maintained; see its rules for removing fixed traps |
+| `AGENTS.md` | 181 | Commands, conventions, git rules, the five-role workflow, traps | Maintained; see its rules for removing fixed traps |
 | `docs/next-steps.md` | 113 | Work under way, parked owner decisions, long-run objectives | Maintained by whoever lands work |
 | `docs/next-agent-prompt.md` | 78 | The brief for the session after 2026-11-28 | One-off; delete when its three tasks are done |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
@@ -371,9 +371,8 @@ Requirement-ID prefixes: `PG` goals, `UW` user workflows, `AR` architecture, `OP
 
 | Branch | State |
 |---|---|
-| `sprint-2/cytoscape` | Working baseline. 227 commits ahead of `main`, 0 behind |
-| `main` | July prototype only: no `docs/`, `tests/`, `adapters/`, `ingestion/` or CI file |
-| `sprint-1/core-platform`, `sprint-2/gap-remediation` | Earlier baselines; content fully contained in `sprint-2/cytoscape` |
+| `main` | Integration branch; holds the Sprint 1 and Sprint 2 codebase (`sprint-2/cytoscape` merged into `main` and deleted) |
+| `sprint-1/core-platform`, `sprint-2/gap-remediation` | Earlier Sprint 1 and Sprint 2 baselines; content fully contained in `main` |
 | `batch-2a/…` to `batch-2h/…`, `feat/*` | Merged batch branches |
 | `secure_imports_parsing`, `paths_comparison_error_codes`, `store_operations_observability`, `frontend_contracts_ci` | Empty leftovers from `git worktree add` |
 
