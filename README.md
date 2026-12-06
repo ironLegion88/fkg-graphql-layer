@@ -107,7 +107,7 @@ Two files describe an ontology, and they are separate:
 | Build manifest, for example `config/rdf-sources.yaml` | `ingestion.build_store` | Source files, formats, target graphs, allowed imports, reasoning profile |
 | Runtime profile, for example `config/wine-profile.yaml` | The API, through `ONTOLOGY_PROFILE` | Prefixes, label predicates, searchable classes, traversable predicates, categories and colours, limits |
 
-Profiles exist for Wine (`config/wine-profile.yaml`), Pizza (`config/pizza-profile.yaml`) and the Food fixture (`fixtures/food_profile.json`). Only Wine has a committed build manifest; for the others you write one. Build into a separate directory and point the API at it:
+Profiles exist for Wine (`config/wine-profile.yaml`), Pizza (`config/pizza-profile.yaml`), the Food fixture (`fixtures/food_profile.json`), and the FKG recipes spike (`config/fkg-spike-profile.yaml`). Wine (`config/rdf-sources.yaml`) and the FKG recipes spike (`config/fkg-spike-sources.yaml`, reading local `.data/fkg-spike/rdf/`) have committed build manifests; for the others you write one. Build into a separate directory and point the API at it:
 
 ```powershell
 $env:RDF_STORE_PATH = "C:\path\to\other-store"
@@ -130,7 +130,7 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 146 tests
+.\.venv\Scripts\python.exe -m pytest          # 150 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
@@ -155,7 +155,7 @@ services/            Service facade, error types, backend selection
 domain/              Models, ports, pagination, profile schema
 adapters/oxigraph/   PyOxigraph repositories (all SPARQL lives here)
 ingestion/           Offline store build, reasoning, lifecycle commands
-config/              Wine build manifest; Wine and Pizza profiles
+config/              Wine and FKG-spike build manifests; Wine, Pizza, and FKG-spike profiles
 fixtures/            Synthetic Food ontology and its profile
 tests/               Backend tests
 frontend/            Explorer application, unit tests and browser tests

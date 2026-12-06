@@ -20,13 +20,13 @@ graphql_layer/
 ├── adapters/oxigraph/      PyOxigraph repositories (the only place SPARQL and store access live)
 ├── ingestion/              Offline store build: manifest, parsing, imports, reasoning, lifecycle CLI
 ├── core/telemetry.py       JSON request-log middleware
-├── config/                 Wine build manifest; Wine and Pizza runtime profiles
+├── config/                 Wine and FKG-spike build manifests; Wine, Pizza, and FKG-spike runtime profiles
 ├── fixtures/               Generated Food ontology + profile (not built into any store by the repo)
-├── scripts/                Fixture and label generators
-├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit)
-├── tests/                  pytest (146 tests)
+├── scripts/                Fixture, label, and FKG recipe-spike converters
+├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
+├── tests/                  pytest (150 tests)
 ├── frontend/               React 19 + TypeScript + Vite explorer (vitest 142, Playwright 32)
-├── docs/                   Requirements, plans, reports (see section 9 for which to trust)
+├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── AGENTS.md, CLAUDE.md    Agent entry point (CLAUDE.md only imports AGENTS.md)
 ├── README.md               Human quick start and honest status
 ├── vendor/food.rdf         Vendored W3C food ontology imported by wine.rdf
@@ -141,10 +141,10 @@ python -m ingestion.build_store --manifest <yaml> --output <dir>
 
 Two different config files exist and are not linked:
 
-- **Build manifest** (input to `build_store`): `config/rdf-sources.yaml`. Sources, formats, target graphs, import policy, reasoning profile.
-- **Runtime profile** (input to the API via `ONTOLOGY_PROFILE`): `config/wine-profile.yaml`, `config/pizza-profile.yaml`, `fixtures/food_profile.json`. Prefixes, label predicates, searchable classes, traversable predicates, categories and colours, limits.
+- **Build manifest** (input to `build_store`): `config/rdf-sources.yaml` (Wine), `config/fkg-spike-sources.yaml` (FKG recipes spike, reading `.data/fkg-spike/rdf/`). Sources, formats, target graphs, import policy, reasoning profile.
+- **Runtime profile** (input to the API via `ONTOLOGY_PROFILE`): `config/wine-profile.yaml`, `config/pizza-profile.yaml`, `config/fkg-spike-profile.yaml`, `fixtures/food_profile.json`. Prefixes, label predicates, searchable classes, traversable predicates, categories and colours, limits.
 
-Only Wine has a committed build manifest.
+Only Wine and the FKG recipes spike (against locally generated `.data/fkg-spike/rdf/`) have committed build manifests.
 
 ---
 
@@ -255,7 +255,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (146 in total), so parametrised cases count separately.
+Counts are collected test items (150 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -280,7 +280,8 @@ Counts are collected test items (146 in total), so parametrised cases count sepa
 | `test_reasoning.py` | 3 | `rdfs-wine-parity`, `none` |
 | `test_reasoning_providers.py` | 3 | Real HermiT; needs `java` on PATH |
 | `test_store_lifecycle.py` | 2 | Lifecycle functions on fake build directories |
-| `test_ontology_profile.py` | 4 | Profile loading |
+| `test_ontology_profile.py` | 5 | Profile and spike manifest loading |
+| `test_convert_fkg_recipes.py` | 3 | Deterministic FKG recipe converter and `tmp_path` build |
 | `test_repository_factory.py` | 6 | Backend selection |
 | `test_backend_comparison.py` | 2 | Pure comparison helpers |
 | `test_semantic_models.py` | 4 | Dataclasses |
@@ -361,6 +362,7 @@ All of `docs/` together is about 13,000 lines. Open a document only for the reas
 | `AGENTS.md` | 181 | Commands, conventions, git rules, the five-role workflow, traps | Maintained; see its rules for removing fixed traps |
 | `docs/next-steps.md` | 113 | Work under way, parked owner decisions, long-run objectives | Maintained by whoever lands work |
 | `docs/next-agent-prompt.md` | 78 | The brief for the session after 2026-11-28 | One-off; delete when its three tasks are done |
+| `docs/spikes/2026-12-07-fkg-recipes.md` | 144 | Recipe spike mapping, executed latencies, and live defect findings | Code- and run-verified on 2026-12-07 |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 
 Requirement-ID prefixes: `PG` goals, `UW` user workflows, `AR` architecture, `OP` ontology package, `RS` reasoning, `SM` semantic model, `GQ` GraphQL API, `SD` search, `GE` exploration, `SE` save/share/export, `RC` Cytoscape/cosmos renderers, `RO` Ontodia, `LS` large scale, `SC` security, `OR` operations, `AX` accessibility, `NF` non-functional, `TC` testing, `AC` acceptance criteria.
