@@ -73,7 +73,7 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
   }
 
   const isInferred = activeRel.is_inferred
-  const sourceGraph = activeRel.source_graph || 'urn:fkg:graph:asserted'
+  const sourceGraph = activeRel.source_graph || null
   const predicateIri = activeRel.predicate_iri || activeRel.relation
   const predicateDisplay = activeRel.predicate_label || activeRel.relation
 
@@ -130,7 +130,7 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
           <h4>{isInferred ? 'Inferred Fact (Derived Semantic)' : 'Asserted Fact (Direct Axiom)'}</h4>
           <p>
             {isInferred
-              ? `Derived by ${reasonerName || 'reasoner'} during ontology classification. Verified consistent.`
+              ? `Materialized in the inferred graph${reasonerName ? ` by ${reasonerName}` : ''}.`
               : 'Explicitly asserted in the source ontology file or dataset.'}
           </p>
         </div>
@@ -181,8 +181,8 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
             <Database size={13} aria-hidden="true" />
             <span>Source Graph:</span>
           </span>
-          <span className="lineage-val" title={sourceGraph}>
-            {compactIri(sourceGraph)}
+          <span className="lineage-val" title={sourceGraph ?? undefined}>
+            {sourceGraph ? compactIri(sourceGraph) : 'unknown'}
           </span>
         </div>
 
@@ -192,7 +192,7 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
             <span>Store Build ID:</span>
           </span>
           <span className="lineage-val">
-            {activeBuildId ? `bld:${activeBuildId.slice(0, 10)}` : 'active'}
+            {activeBuildId ? `bld:${activeBuildId.slice(0, 10)}` : 'unknown'}
           </span>
         </div>
 
@@ -202,7 +202,7 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
             <span>Inference Engine:</span>
           </span>
           <span className="lineage-val">
-            {isInferred ? reasonerName || 'HermiT 1.4.3' : 'N/A (Asserted)'}
+            {isInferred ? reasonerName || 'unknown' : 'N/A (Asserted)'}
           </span>
         </div>
       </div>
@@ -231,7 +231,7 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({
             <p className="why-explainer-copy">
               {activeRel.explanation_handle
                 ? `Explanation handle: ${activeRel.explanation_handle}`
-                : 'Rule-based entailment derived from ontology TBox hierarchy and property characteristics.'}
+                : 'Fact stored in the inferred graph; no explanation proof trace is attached.'}
             </p>
           </>
         ) : (

@@ -208,9 +208,22 @@ export interface BuildStatus {
 
 export type PathStatus = 'FOUND' | 'SUCCESS' | 'NO_PATH' | 'TIMEOUT' | 'BUDGET_EXHAUSTED'
 
+export interface GraphPathStep {
+  source: GraphEntity
+  target: GraphEntity
+  relation: string
+  direction: 'OUTGOING' | 'INCOMING'
+  predicate_iri: string | null
+  predicate_label: string | null
+  is_inferred: boolean
+  source_graph: string | null
+  explanation_handle: string | null
+}
+
 export interface GraphPath {
   entities: GraphEntity[]
   relations: string[]
+  steps?: GraphPathStep[]
 }
 
 export interface PathResult {

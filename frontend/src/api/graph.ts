@@ -25,6 +25,7 @@ import type {
   ValidationFinding,
   BuildStatus,
   PathStatus,
+  GraphPathStep,
   GraphPath,
   PathResult,
   ComparisonResult,
@@ -60,6 +61,7 @@ export type {
   ValidationFinding,
   BuildStatus,
   PathStatus,
+  GraphPathStep,
   GraphPath,
   PathResult,
   ComparisonResult,
@@ -326,6 +328,29 @@ const findPathQuery = `
           ... on OntologyEntity { kind }
         }
         relations
+        steps {
+          source {
+            __typename
+            id
+            label
+            description
+            ... on OntologyEntity { kind }
+          }
+          target {
+            __typename
+            id
+            label
+            description
+            ... on OntologyEntity { kind }
+          }
+          relation
+          direction
+          predicate_iri
+          predicate_label
+          is_inferred
+          source_graph
+          explanation_handle
+        }
       }
       visited_nodes
     }

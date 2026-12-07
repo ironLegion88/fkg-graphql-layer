@@ -90,6 +90,11 @@ export const ConsistencyPanel: React.FC<ConsistencyPanelProps> = ({
 
   const isConsistent = buildStatus?.consistency.toLowerCase() === 'consistent'
   const isInconsistent = buildStatus?.consistency.toLowerCase() === 'inconsistent'
+  const isConsistencyVerified = isConsistent || isInconsistent
+  const isValidationVerified =
+    isConsistencyVerified ||
+    (Boolean(buildStatus?.validation_summary) &&
+      buildStatus?.validation_summary?.toLowerCase() !== 'unknown')
 
   const inferredCount = buildStatus?.inferred_count ?? 0
   const totalCount = buildStatus?.triple_count ?? 0
@@ -140,9 +145,13 @@ export const ConsistencyPanel: React.FC<ConsistencyPanelProps> = ({
           </h4>
           <p>
             {isConsistent
-              ? `Axioms classified by ${buildStatus?.reasoner_name || 'HermiT'}. No contradictions found.`
+              ? buildStatus?.reasoner_name
+                ? `Axioms classified by ${buildStatus.reasoner_name}. No contradictions found.`
+                : 'Consistency recorded as consistent. No contradictions found.'
               : isInconsistent
               ? 'Ontology contains logical contradictions. Materialized facts may be suppressed.'
+              : buildStatus?.reasoner_name === 'rdfs-wine-parity'
+              ? 'Consistency evaluation has not been recorded for this build (non-DL profile).'
               : 'Consistency evaluation has not been recorded for this build.'}
           </p>
         </div>
@@ -173,15 +182,19 @@ export const ConsistencyPanel: React.FC<ConsistencyPanelProps> = ({
           </div>
           <div className="info-row">
             <span className="info-key">Reasoner Profile:</span>
-            <span className="info-val">{buildStatus?.reasoner_name || buildStatus?.semantic_profile || 'hermit'}</span>
+            <span className="info-val">{buildStatus?.reasoner_name || 'unknown'}</span>
+          </div>
+          <div className="info-row">
+            <span className="info-key">Semantic Profile:</span>
+            <span className="info-val">{buildStatus?.semantic_profile || 'unknown'}</span>
           </div>
           <div className="info-row">
             <span className="info-key">Reasoner Status:</span>
-            <span className="info-val">{buildStatus?.reasoner_status || 'completed'}</span>
+            <span className="info-val">{buildStatus?.reasoner_status || 'unknown'}</span>
           </div>
           <div className="info-row">
             <span className="info-key">Validation Summary:</span>
-            <span className="info-val">{buildStatus?.validation_summary || 'Passed'}</span>
+            <span className="info-val">{buildStatus?.validation_summary || 'unknown'}</span>
           </div>
         </div>
       </div>
@@ -195,8 +208,17 @@ export const ConsistencyPanel: React.FC<ConsistencyPanelProps> = ({
 
         {(!buildStatus?.unsatisfiable_classes || buildStatus.unsatisfiable_classes.length === 0) ? (
           <div className="clean-status-box" data-testid="no-unsatisfiable-classes">
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>All classes are satisfiable (0 unsatisfiable classes)</span>
+            {isConsistencyVerified ? (
+              <>
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>All classes are satisfiable (0 unsatisfiable classes)</span>
+              </>
+            ) : (
+              <>
+                <HelpCircle size={15} aria-hidden="true" />
+                <span>Not checked (consistency status unknown; 0 recorded unsatisfiable classes)</span>
+              </>
+            )}
           </div>
         ) : (
           <div className="findings-list" aria-label="Unsatisfiable classes list">
@@ -225,8 +247,17 @@ export const ConsistencyPanel: React.FC<ConsistencyPanelProps> = ({
 
         {(!buildStatus?.unsupported_constructs || buildStatus.unsupported_constructs.length === 0) ? (
           <div className="clean-status-box">
-            <CheckCircle2 size={15} aria-hidden="true" />
-            <span>All OWL 2 constructs in profile are supported</span>
+            {isValidationVerified ? (
+              <>
+                <CheckCircle2 size={15} aria-hidden="true" />
+                <span>All OWL 2 constructs in profile are supported</span>
+              </>
+            ) : (
+              <>
+                <Info size={15} aria-hidden="true" />
+                <span>Not verified for this build (no OWL 2 construct check recorded)</span>
+              </>
+            )}
           </div>
         ) : (
           <div className="findings-list">

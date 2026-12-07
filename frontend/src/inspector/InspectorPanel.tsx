@@ -248,7 +248,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onWhyClick={onWhyClick}
               onNavigate={onNavigate}
               activeBuildId={activeBuildId}
-              reasonerName={reasonerName}
+              reasonerName={buildStatus?.reasoner_name ?? reasonerName ?? null}
             />
           </div>
         )}

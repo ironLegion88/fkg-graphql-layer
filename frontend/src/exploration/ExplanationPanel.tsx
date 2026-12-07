@@ -195,7 +195,7 @@ export const ExplanationPanel: React.FC<ExplanationPanelProps> = ({
                   <div className="proof-meta-banner">
                     <Cpu size={16} aria-hidden="true" />
                     <span>
-                      Reasoner: <strong>{explanation.reasoner || 'Configured OWL 2 DL Reasoner'}</strong>
+                      Reasoner: <strong>{explanation.reasoner || 'unknown'}</strong>
                     </span>
                   </div>
 
@@ -216,7 +216,7 @@ export const ExplanationPanel: React.FC<ExplanationPanelProps> = ({
                   <h4>Explanation Not Available</h4>
                   <p className="unavailable-message">
                     {explanation.message ||
-                      'Explanation service is not yet available. The inference was produced by the configured reasoner.'}
+                      'Explanation service is not yet available.'}
                   </p>
 
                   <div className="reasoner-details-box">
@@ -226,17 +226,12 @@ export const ExplanationPanel: React.FC<ExplanationPanelProps> = ({
                     </div>
                     <div className="detail-row">
                       <span className="detail-label">Reasoning Engine:</span>
-                      <span>{explanation.reasoner || 'Offline HermiT Reasoner (Build Materialized)'}</span>
-                    </div>
-                    <div className="detail-row">
-                      <span className="detail-label">Inference Model:</span>
-                      <span>Materialized entailment via TBox classification and property axioms.</span>
+                      <span>{explanation.reasoner || 'unknown'}</span>
                     </div>
                   </div>
 
                   <p className="unavailable-help-copy">
-                    Proof explanations will become available when the online explanation service
-                    is connected to the HermiT justification extraction pipeline.
+                    No justification trace was recorded for this inferred relationship.
                   </p>
                 </div>
               )}

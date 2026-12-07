@@ -169,52 +169,36 @@ describe('PathBuilder Component (UW-004, GQ-109, GQ-110, AC-108)', () => {
   })
 
   it('renders hop direction and inferred status from path steps', () => {
-    type PathWithSteps = NonNullable<PathResult['path']> & {
-      steps: Array<{
-        source: GraphEntity
-        target: GraphEntity
-        relation: string
-        direction: 'OUTGOING' | 'INCOMING'
-        predicate_iri: string | null
-        predicate_label: string | null
-        is_inferred: boolean
-        source_graph: string | null
-        explanation_handle: string | null
-      }>
-    }
-
-    const pathWithSteps: PathWithSteps = {
-      entities: [availableEntities[1], availableEntities[0], availableEntities[2]],
-      relations: ['locatedIn', 'madeFromGrape'],
-      steps: [
-        {
-          source: availableEntities[0],
-          target: availableEntities[1],
-          relation: 'locatedIn',
-          direction: 'INCOMING',
-          predicate_iri: 'http://example.org/wine#locatedIn',
-          predicate_label: 'locatedIn',
-          is_inferred: false,
-          source_graph: 'urn:fkg:graph:asserted',
-          explanation_handle: null,
-        },
-        {
-          source: availableEntities[0],
-          target: availableEntities[2],
-          relation: 'madeFromGrape',
-          direction: 'OUTGOING',
-          predicate_iri: 'http://example.org/wine#madeFromGrape',
-          predicate_label: 'madeFromGrape',
-          is_inferred: true,
-          source_graph: 'urn:fkg:graph:inferred',
-          explanation_handle: null,
-        },
-      ],
-    }
-
     const stepResult: PathResult = {
       status: 'FOUND',
-      path: pathWithSteps,
+      path: {
+        entities: [availableEntities[1], availableEntities[0], availableEntities[2]],
+        relations: ['locatedIn', 'madeFromGrape'],
+        steps: [
+          {
+            source: availableEntities[0],
+            target: availableEntities[1],
+            relation: 'locatedIn',
+            direction: 'INCOMING',
+            predicate_iri: 'http://example.org/wine#locatedIn',
+            predicate_label: 'locatedIn',
+            is_inferred: false,
+            source_graph: 'urn:fkg:graph:asserted',
+            explanation_handle: null,
+          },
+          {
+            source: availableEntities[0],
+            target: availableEntities[2],
+            relation: 'madeFromGrape',
+            direction: 'OUTGOING',
+            predicate_iri: 'http://example.org/wine#madeFromGrape',
+            predicate_label: 'madeFromGrape',
+            is_inferred: true,
+            source_graph: 'urn:fkg:graph:inferred',
+            explanation_handle: null,
+          },
+        ],
+      },
       visited_nodes: 5,
     }
 
@@ -401,7 +385,8 @@ describe('ExplanationPanel Component (UW-006, GQ-112, GE-013)', () => {
 
     expect(html).toContain('Explanation Not Available')
     expect(html).toContain('Explanation service is not yet available')
-    expect(html).toContain('Offline HermiT Reasoner')
+    expect(html).toContain('unknown')
+    expect(html).not.toContain('HermiT')
   })
 
   it('does not invent HermiT or TBox classification when unavailable without reasoner', () => {

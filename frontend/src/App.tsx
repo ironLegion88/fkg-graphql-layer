@@ -868,21 +868,39 @@ function App() {
     for (const e of path.entities) {
       newEntities[e.id] = e
     }
-    for (let i = 0; i < path.relations.length; i++) {
-      const source = path.entities[i]
-      const target = path.entities[i + 1]
-      const relation = path.relations[i]
-      const relKey = `${source.id}|${relation}|${target.id}`
-      if (!newRelationships[relKey]) {
-        newRelationships[relKey] = {
-          source,
-          target,
-          relation,
-          predicate_iri: null,
-          predicate_label: relation,
-          is_inferred: false,
-          source_graph: null,
-          explanation_handle: null,
+    if (path.steps && path.steps.length > 0) {
+      for (const step of path.steps) {
+        const relKey = `${step.source.id}|${step.relation}|${step.target.id}`
+        if (!newRelationships[relKey]) {
+          newRelationships[relKey] = {
+            source: step.source,
+            target: step.target,
+            relation: step.relation,
+            predicate_iri: step.predicate_iri,
+            predicate_label: step.predicate_label || step.relation,
+            is_inferred: step.is_inferred,
+            source_graph: step.source_graph,
+            explanation_handle: step.explanation_handle,
+          }
+        }
+      }
+    } else {
+      for (let i = 0; i < path.relations.length; i++) {
+        const source = path.entities[i]
+        const target = path.entities[i + 1]
+        const relation = path.relations[i]
+        const relKey = `${source.id}|${relation}|${target.id}`
+        if (!newRelationships[relKey]) {
+          newRelationships[relKey] = {
+            source,
+            target,
+            relation,
+            predicate_iri: null,
+            predicate_label: relation,
+            is_inferred: false,
+            source_graph: null,
+            explanation_handle: null,
+          }
         }
       }
     }
