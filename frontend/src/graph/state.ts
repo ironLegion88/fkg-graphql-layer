@@ -1,6 +1,8 @@
 import type {
+  ExplorerSession,
   GraphEntity,
   GraphExpansion,
+  GraphPath,
   GraphRelationship,
 } from '../interfaces/models'
 
@@ -20,6 +22,11 @@ export interface ExpansionRecord {
   addedRelationshipIds: string[]
   addedEntities?: Record<string, GraphEntity>
   addedRelationships?: Record<string, GraphRelationship>
+  removedNodeIds?: string[]
+  removedRelationshipIds?: string[]
+  removedEntities?: Record<string, GraphEntity>
+  removedRelationships?: Record<string, GraphRelationship>
+  removedPinnedNodeIds?: string[]
 }
 
 export interface MergeExpansionResult {
@@ -30,10 +37,92 @@ export interface MergeExpansionResult {
   limitReached: boolean
 }
 
+export interface CapGraphResult {
+  graph: ExplorerGraph
+  rejectedNodes: number
+  rejectedRelationships: number
+  limitReached: boolean
+}
+
 export interface UndoRedoStack {
   undoStack: ExpansionRecord[]
   redoStack: ExpansionRecord[]
 }
+
+export interface DrillDownBreadcrumb {
+  classIri: string
+  label: string
+  instanceCount: number
+}
+
+export interface GraphWorkspaceState {
+  graph: ExplorerGraph
+  selectedId: string | null
+  selectedRelationship: GraphRelationship | null
+  undoRedoStack: UndoRedoStack
+  nextCursorByEntity: Record<string, string | null>
+  pinnedNodeIds: string[]
+  notice: string | null
+  latestRequestId: number
+  drillDownBreadcrumb: DrillDownBreadcrumb | null
+  selectedClusterIri: string | null
+}
+
+export type GraphWorkspaceAction =
+  | { type: 'BEGIN_INSPECT_ENTITY'; entity: GraphEntity; requestId: number }
+  | { type: 'BEGIN_EXPANSION_REQUEST'; requestId: number }
+  | {
+      type: 'APPLY_EXPANSION'
+      expansion: GraphExpansion
+      requestId: number
+      pushHistory?: boolean
+    }
+  | { type: 'EXPANSION_FAILED'; requestId: number; message: string }
+  | {
+      type: 'COMMIT_MULTI_HOP_RECORD'
+      requestId: number
+      record: ExpansionRecord
+      limitReached?: boolean
+    }
+  | { type: 'SELECT_EXISTING_ENTITY'; id: string | null }
+  | { type: 'SELECT_RELATIONSHIP'; relationship: GraphRelationship | null }
+  | { type: 'TOGGLE_PIN_NODE'; nodeId: string }
+  | { type: 'UNDO' }
+  | { type: 'REDO' }
+  | { type: 'COLLAPSE_NODE_EXPANSION'; nodeId: string }
+  | { type: 'REMOVE_NODE'; nodeId: string }
+  | { type: 'REMOVE_RELATIONSHIP'; relationship: GraphRelationship }
+  | { type: 'HIGHLIGHT_PATH'; path: GraphPath }
+  | {
+      type: 'BEGIN_DRILL_DOWN'
+      requestId: number
+      breadcrumb: DrillDownBreadcrumb
+    }
+  | {
+      type: 'DRILL_DOWN_REPLACE'
+      entities: Record<string, GraphEntity>
+      selectedId: string | null
+      requestId: number
+    }
+  | {
+      type: 'RESTORE_DEEP_LINK'
+      entities: Record<string, GraphEntity>
+      preferredSelectedId: string | null
+    }
+  | {
+      type: 'RESTORE_SESSION'
+      session: ExplorerSession
+      source: 'auto' | 'manual'
+    }
+  | {
+      type: 'RESET_GRAPH'
+      notice?: string | null
+      clearBreadcrumb?: boolean
+    }
+  | { type: 'CLEAR_CURSORS' }
+  | { type: 'SET_NOTICE'; notice: string | null }
+  | { type: 'CLEAR_BREADCRUMB' }
+  | { type: 'SELECT_CLUSTER'; classIri: string | null }
 
 export const initialUndoRedoStack: UndoRedoStack = {
   undoStack: [],
@@ -50,8 +139,63 @@ export const emptyGraph: ExplorerGraph = {
   relationships: {},
 }
 
+export const initialGraphWorkspaceState: GraphWorkspaceState = {
+  graph: emptyGraph,
+  selectedId: null,
+  selectedRelationship: null,
+  undoRedoStack: initialUndoRedoStack,
+  nextCursorByEntity: {},
+  pinnedNodeIds: [],
+  notice: null,
+  latestRequestId: 0,
+  drillDownBreadcrumb: null,
+  selectedClusterIri: null,
+}
+
 export function relationshipKey(relationship: GraphRelationship): string {
   return `${relationship.source.id}|${relationship.relation}|${relationship.target.id}`
+}
+
+export function capGraphToLimits(
+  entities: Record<string, GraphEntity>,
+  relationships: Record<string, GraphRelationship>,
+  limits: VisibleGraphLimits = DEFAULT_VISIBLE_LIMITS,
+): CapGraphResult {
+  const keptEntities: Record<string, GraphEntity> = {}
+  const keptRelationships: Record<string, GraphRelationship> = {}
+  let rejectedNodes = 0
+  let rejectedRelationships = 0
+
+  for (const [id, entity] of Object.entries(entities)) {
+    if (keptEntities[id]) {
+      keptEntities[id] = entity
+    } else if (Object.keys(keptEntities).length < limits.maxNodes) {
+      keptEntities[id] = entity
+    } else {
+      rejectedNodes += 1
+    }
+  }
+
+  for (const [key, rel] of Object.entries(relationships)) {
+    if (!keptEntities[rel.source.id] || !keptEntities[rel.target.id]) {
+      rejectedRelationships += 1
+      continue
+    }
+    if (keptRelationships[key]) {
+      keptRelationships[key] = rel
+    } else if (Object.keys(keptRelationships).length < limits.maxEdges) {
+      keptRelationships[key] = rel
+    } else {
+      rejectedRelationships += 1
+    }
+  }
+
+  return {
+    graph: { entities: keptEntities, relationships: keptRelationships },
+    rejectedNodes,
+    rejectedRelationships,
+    limitReached: rejectedNodes > 0 || rejectedRelationships > 0,
+  }
 }
 
 export function addStandaloneEntity(
@@ -141,6 +285,7 @@ export function mergeExpansion(
 export function undoExpansion(
   graph: ExplorerGraph,
   record: ExpansionRecord,
+  limits: VisibleGraphLimits = DEFAULT_VISIBLE_LIMITS,
 ): ExplorerGraph {
   const relationships = { ...graph.relationships }
   for (const relationshipId of record.addedRelationshipIds) {
@@ -157,6 +302,29 @@ export function undoExpansion(
       delete entities[entityId]
     }
   }
+
+  if (record.removedEntities) {
+    for (const [id, entity] of Object.entries(record.removedEntities)) {
+      if (entities[id]) {
+        entities[id] = entity
+      } else if (Object.keys(entities).length < limits.maxNodes) {
+        entities[id] = entity
+      }
+    }
+  }
+
+  if (record.removedRelationships) {
+    for (const [key, relationship] of Object.entries(record.removedRelationships)) {
+      if (
+        entities[relationship.source.id] &&
+        entities[relationship.target.id] &&
+        (relationships[key] || Object.keys(relationships).length < limits.maxEdges)
+      ) {
+        relationships[key] = relationship
+      }
+    }
+  }
+
   return { entities, relationships }
 }
 
@@ -170,7 +338,7 @@ export function redoExpansion(
 
   if (record.addedEntities) {
     for (const [id, entity] of Object.entries(record.addedEntities)) {
-      if (Object.keys(entities).length < limits.maxNodes) {
+      if (entities[id] || Object.keys(entities).length < limits.maxNodes) {
         entities[id] = entity
       }
     }
@@ -181,9 +349,27 @@ export function redoExpansion(
       if (
         entities[relationship.source.id] &&
         entities[relationship.target.id] &&
-        Object.keys(relationships).length < limits.maxEdges
+        (relationships[key] || Object.keys(relationships).length < limits.maxEdges)
       ) {
         relationships[key] = relationship
+      }
+    }
+  }
+
+  if (record.removedRelationshipIds) {
+    for (const relId of record.removedRelationshipIds) {
+      delete relationships[relId]
+    }
+  }
+
+  if (record.removedNodeIds) {
+    const removedSet = new Set(record.removedNodeIds)
+    for (const nodeId of removedSet) {
+      delete entities[nodeId]
+    }
+    for (const [key, relationship] of Object.entries(relationships)) {
+      if (removedSet.has(relationship.source.id) || removedSet.has(relationship.target.id)) {
+        delete relationships[key]
       }
     }
   }
@@ -205,19 +391,20 @@ export function pushUndoExpansion(
 ): UndoRedoStack {
   return {
     undoStack: [...stack.undoStack.slice(-(maxHistory - 1)), record],
-    redoStack: [], // New action clears redo stack
+    redoStack: [],
   }
 }
 
 export function applyUndo(
   graph: ExplorerGraph,
   stack: UndoRedoStack,
+  limits: VisibleGraphLimits = DEFAULT_VISIBLE_LIMITS,
 ): { graph: ExplorerGraph; stack: UndoRedoStack; undoneRecord: ExpansionRecord | null } {
   if (stack.undoStack.length === 0) {
     return { graph, stack, undoneRecord: null }
   }
   const undoneRecord = stack.undoStack[stack.undoStack.length - 1]
-  const newGraph = undoExpansion(graph, undoneRecord)
+  const newGraph = undoExpansion(graph, undoneRecord, limits)
   return {
     graph: newGraph,
     stack: {
@@ -281,7 +468,9 @@ export function collapseNodeExpansion(
   stack: UndoRedoStack,
 ): { graph: ExplorerGraph; stack: UndoRedoStack; collapsedRecord: ExpansionRecord | null } {
   const index = stack.undoStack.findLastIndex(
-    (record) => record.centerId === nodeId || record.addedNodeIds.includes(nodeId),
+    (record) =>
+      (record.addedNodeIds.length > 0 || record.addedRelationshipIds.length > 0) &&
+      (record.centerId === nodeId || record.addedNodeIds.includes(nodeId)),
   )
   if (index === -1) {
     return { graph, stack, collapsedRecord: null }
@@ -320,6 +509,555 @@ export function relationshipsForEntity(
       }
       return relationshipKey(left).localeCompare(relationshipKey(right))
     })
+}
+
+function reconcileSelectionAndPins(
+  graph: ExplorerGraph,
+  selectedId: string | null,
+  selectedRelationship: GraphRelationship | null,
+  pinnedNodeIds: string[],
+): {
+  selectedId: string | null
+  selectedRelationship: GraphRelationship | null
+  pinnedNodeIds: string[]
+} {
+  const nextSelectedId = selectedId && graph.entities[selectedId] ? selectedId : null
+  const nextSelectedRelationship =
+    selectedRelationship && graph.relationships[relationshipKey(selectedRelationship)]
+      ? selectedRelationship
+      : null
+  const nextPinnedNodeIds = Array.from(
+    new Set(pinnedNodeIds.filter((id) => Boolean(graph.entities[id]))),
+  )
+  return {
+    selectedId: nextSelectedId,
+    selectedRelationship: nextSelectedRelationship,
+    pinnedNodeIds: nextPinnedNodeIds,
+  }
+}
+
+function buildPathExpansion(path: GraphPath): GraphExpansion {
+  const relationships: GraphRelationship[] = []
+  if (path.steps && path.steps.length > 0) {
+    for (const step of path.steps) {
+      relationships.push({
+        source: step.source,
+        target: step.target,
+        relation: step.relation,
+        predicate_iri: step.predicate_iri,
+        predicate_label: step.predicate_label || step.relation,
+        is_inferred: step.is_inferred,
+        source_graph: step.source_graph,
+        explanation_handle: step.explanation_handle,
+      })
+    }
+  } else {
+    for (let i = 0; i < path.relations.length; i++) {
+      const source = path.entities[i]
+      const target = path.entities[i + 1]
+      const relation = path.relations[i]
+      if (!source || !target) continue
+      relationships.push({
+        source,
+        target,
+        relation,
+        predicate_iri: null,
+        predicate_label: relation,
+        is_inferred: false,
+        source_graph: null,
+        explanation_handle: null,
+      })
+    }
+  }
+
+  return {
+    center: path.entities[0],
+    nodes: path.entities.slice(1),
+    relationships,
+    page_info: { truncated: false, next_cursor: null },
+  }
+}
+
+export function graphWorkspaceReducer(
+  state: GraphWorkspaceState,
+  action: GraphWorkspaceAction,
+  limits: VisibleGraphLimits = DEFAULT_VISIBLE_LIMITS,
+): GraphWorkspaceState {
+  switch (action.type) {
+    case 'BEGIN_INSPECT_ENTITY': {
+      const alreadyInGraph = Boolean(state.graph.entities[action.entity.id])
+      const nextGraph = addStandaloneEntity(state.graph, action.entity, limits)
+      if (!alreadyInGraph && !nextGraph.entities[action.entity.id]) {
+        return {
+          ...state,
+          latestRequestId: action.requestId,
+          notice: `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Undo or reset before expanding further.`,
+        }
+      }
+      return {
+        ...state,
+        graph: nextGraph,
+        selectedId: action.entity.id,
+        selectedRelationship: null,
+        notice: null,
+        latestRequestId: action.requestId,
+      }
+    }
+
+    case 'BEGIN_EXPANSION_REQUEST':
+      return {
+        ...state,
+        latestRequestId: action.requestId,
+        notice: null,
+      }
+
+    case 'APPLY_EXPANSION': {
+      if (action.requestId !== state.latestRequestId) {
+        return state
+      }
+      const result = mergeExpansion(state.graph, action.expansion, limits)
+      const pushHistory = action.pushHistory ?? true
+      const hasChanges =
+        result.record.addedNodeIds.length > 0 ||
+        result.record.addedRelationshipIds.length > 0
+      const nextStack =
+        pushHistory && hasChanges
+          ? pushUndoExpansion(state.undoRedoStack, result.record)
+          : state.undoRedoStack
+      const nextCursors = {
+        ...state.nextCursorByEntity,
+        [action.expansion.center.id]: result.limitReached
+          ? null
+          : action.expansion.page_info.next_cursor,
+      }
+      const nextNotice = result.limitReached
+        ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Undo or reset before expanding further.`
+        : action.expansion.page_info.truncated
+          ? 'More relationships are available for this entity.'
+          : null
+      return {
+        ...state,
+        graph: result.graph,
+        undoRedoStack: nextStack,
+        nextCursorByEntity: nextCursors,
+        notice: nextNotice,
+      }
+    }
+
+    case 'EXPANSION_FAILED':
+      if (action.requestId !== state.latestRequestId) {
+        return state
+      }
+      return {
+        ...state,
+        notice: action.message,
+      }
+
+    case 'COMMIT_MULTI_HOP_RECORD': {
+      if (action.requestId !== state.latestRequestId) {
+        return state
+      }
+      const hasChanges =
+        action.record.addedNodeIds.length > 0 ||
+        action.record.addedRelationshipIds.length > 0
+      const nextStack = hasChanges
+        ? pushUndoExpansion(state.undoRedoStack, action.record)
+        : state.undoRedoStack
+      return {
+        ...state,
+        undoRedoStack: nextStack,
+        notice: action.limitReached
+          ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Multi-hop traversal truncated.`
+          : state.notice,
+      }
+    }
+
+    case 'SELECT_EXISTING_ENTITY': {
+      if (action.id === null) {
+        return {
+          ...state,
+          selectedId: null,
+          selectedRelationship: null,
+        }
+      }
+      return {
+        ...state,
+        selectedId: state.graph.entities[action.id] ? action.id : state.selectedId,
+        selectedRelationship: null,
+      }
+    }
+
+    case 'SELECT_RELATIONSHIP':
+      return {
+        ...state,
+        selectedRelationship: action.relationship,
+        selectedId:
+          action.relationship && state.graph.entities[action.relationship.source.id]
+            ? action.relationship.source.id
+            : state.selectedId,
+      }
+
+    case 'TOGGLE_PIN_NODE': {
+      const entity = state.graph.entities[action.nodeId]
+      if (!entity) {
+        return state
+      }
+      const isPinned = state.pinnedNodeIds.includes(action.nodeId)
+      const nextPinned = isPinned
+        ? state.pinnedNodeIds.filter((id) => id !== action.nodeId)
+        : [...state.pinnedNodeIds, action.nodeId]
+      const label = entity.label || action.nodeId
+      return {
+        ...state,
+        pinnedNodeIds: nextPinned,
+        notice: isPinned ? `Unpinned "${label}".` : `Pinned "${label}" position in place.`,
+      }
+    }
+
+    case 'UNDO': {
+      const { graph: newGraph, stack: newStack, undoneRecord } = applyUndo(
+        state.graph,
+        state.undoRedoStack,
+        limits,
+      )
+      if (!undoneRecord) {
+        return state
+      }
+      const nextCursors = { ...state.nextCursorByEntity }
+      delete nextCursors[undoneRecord.centerId]
+      const candidatePins = [
+        ...state.pinnedNodeIds,
+        ...(undoneRecord.removedPinnedNodeIds ?? []),
+      ]
+      const reconciled = reconcileSelectionAndPins(
+        newGraph,
+        state.selectedId,
+        state.selectedRelationship,
+        candidatePins,
+      )
+      return {
+        ...state,
+        graph: newGraph,
+        undoRedoStack: newStack,
+        nextCursorByEntity: nextCursors,
+        ...reconciled,
+        latestRequestId: state.latestRequestId + 1,
+        notice: null,
+      }
+    }
+
+    case 'REDO': {
+      const { graph: newGraph, stack: newStack, redoneRecord } = applyRedo(
+        state.graph,
+        state.undoRedoStack,
+        limits,
+      )
+      if (!redoneRecord) {
+        return state
+      }
+      const removedPinsSet = new Set(redoneRecord.removedPinnedNodeIds ?? [])
+      const candidatePins = state.pinnedNodeIds.filter((id) => !removedPinsSet.has(id))
+      const reconciled = reconcileSelectionAndPins(
+        newGraph,
+        state.selectedId,
+        state.selectedRelationship,
+        candidatePins,
+      )
+      const missedNodes = Object.keys(redoneRecord.addedEntities ?? {}).some(
+        (id) => !newGraph.entities[id],
+      )
+      const missedEdges = Object.keys(redoneRecord.addedRelationships ?? {}).some(
+        (key) => !newGraph.relationships[key],
+      )
+      return {
+        ...state,
+        graph: newGraph,
+        undoRedoStack: newStack,
+        ...reconciled,
+        latestRequestId: state.latestRequestId + 1,
+        notice:
+          missedNodes || missedEdges
+            ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Redo truncated.`
+            : null,
+      }
+    }
+
+    case 'COLLAPSE_NODE_EXPANSION': {
+      const { graph: newGraph, stack: newStack, collapsedRecord } = collapseNodeExpansion(
+        state.graph,
+        action.nodeId,
+        state.undoRedoStack,
+      )
+      if (!collapsedRecord) {
+        return {
+          ...state,
+          notice: 'No expansions found to collapse for the selected node.',
+        }
+      }
+      const nextCursors = { ...state.nextCursorByEntity }
+      delete nextCursors[collapsedRecord.centerId]
+      const reconciled = reconcileSelectionAndPins(
+        newGraph,
+        state.selectedId,
+        state.selectedRelationship,
+        state.pinnedNodeIds,
+      )
+      return {
+        ...state,
+        graph: newGraph,
+        undoRedoStack: newStack,
+        nextCursorByEntity: nextCursors,
+        ...reconciled,
+        latestRequestId: state.latestRequestId + 1,
+        notice: 'Collapsed expansion involving selected node.',
+      }
+    }
+
+    case 'REMOVE_NODE': {
+      const targetEntity = state.graph.entities[action.nodeId]
+      if (!targetEntity) {
+        return state
+      }
+      const removedRelationships: Record<string, GraphRelationship> = {}
+      for (const [key, rel] of Object.entries(state.graph.relationships)) {
+        if (rel.source.id === action.nodeId || rel.target.id === action.nodeId) {
+          removedRelationships[key] = rel
+        }
+      }
+      const newGraph = removeNode(state.graph, action.nodeId)
+      const wasPinned = state.pinnedNodeIds.includes(action.nodeId)
+      const removalRecord: ExpansionRecord = {
+        centerId: action.nodeId,
+        addedNodeIds: [],
+        addedRelationshipIds: [],
+        removedNodeIds: [action.nodeId],
+        removedRelationshipIds: Object.keys(removedRelationships),
+        removedEntities: { [action.nodeId]: targetEntity },
+        removedRelationships,
+        removedPinnedNodeIds: wasPinned ? [action.nodeId] : undefined,
+      }
+      const nextCursors = { ...state.nextCursorByEntity }
+      delete nextCursors[action.nodeId]
+      const reconciled = reconcileSelectionAndPins(
+        newGraph,
+        state.selectedId === action.nodeId ? null : state.selectedId,
+        state.selectedRelationship,
+        state.pinnedNodeIds.filter((id) => id !== action.nodeId),
+      )
+      const label = targetEntity.label || action.nodeId
+      return {
+        ...state,
+        graph: newGraph,
+        undoRedoStack: pushUndoExpansion(state.undoRedoStack, removalRecord),
+        nextCursorByEntity: nextCursors,
+        ...reconciled,
+        latestRequestId: state.latestRequestId + 1,
+        notice: `Removed "${label}" and connected edges from canvas.`,
+      }
+    }
+
+    case 'REMOVE_RELATIONSHIP': {
+      const key = relationshipKey(action.relationship)
+      const existing = state.graph.relationships[key]
+      if (!existing) {
+        return state
+      }
+      const nextRelationships = { ...state.graph.relationships }
+      delete nextRelationships[key]
+      const newGraph: ExplorerGraph = {
+        entities: state.graph.entities,
+        relationships: nextRelationships,
+      }
+      const removalRecord: ExpansionRecord = {
+        centerId: existing.source.id,
+        addedNodeIds: [],
+        addedRelationshipIds: [],
+        removedNodeIds: [],
+        removedRelationshipIds: [key],
+        removedRelationships: { [key]: existing },
+      }
+      const nextSelectedRel =
+        state.selectedRelationship && relationshipKey(state.selectedRelationship) === key
+          ? null
+          : state.selectedRelationship
+      return {
+        ...state,
+        graph: newGraph,
+        undoRedoStack: pushUndoExpansion(state.undoRedoStack, removalRecord),
+        selectedRelationship: nextSelectedRel,
+        latestRequestId: state.latestRequestId + 1,
+        notice: `Removed relationship "${existing.relation}".`,
+      }
+    }
+
+    case 'HIGHLIGHT_PATH': {
+      if (action.path.entities.length === 0) {
+        return state
+      }
+      const result = mergeExpansion(state.graph, buildPathExpansion(action.path), limits)
+      const hasChanges =
+        result.record.addedNodeIds.length > 0 ||
+        result.record.addedRelationshipIds.length > 0
+      const nextStack = hasChanges
+        ? pushUndoExpansion(state.undoRedoStack, result.record)
+        : state.undoRedoStack
+      const firstId = action.path.entities[0].id
+      const nextSelectedId = result.graph.entities[firstId]
+        ? firstId
+        : state.selectedId && result.graph.entities[state.selectedId]
+          ? state.selectedId
+          : null
+      return {
+        ...state,
+        graph: result.graph,
+        undoRedoStack: nextStack,
+        selectedId: nextSelectedId,
+        selectedRelationship: null,
+        latestRequestId: state.latestRequestId + 1,
+        notice: result.limitReached
+          ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Path highlight truncated.`
+          : `Highlighted path with ${action.path.entities.length} nodes and ${action.path.relations.length} hops.`,
+      }
+    }
+
+    case 'BEGIN_DRILL_DOWN':
+      return {
+        ...state,
+        latestRequestId: action.requestId,
+        drillDownBreadcrumb: action.breadcrumb,
+        notice: null,
+      }
+
+    case 'DRILL_DOWN_REPLACE': {
+      if (action.requestId !== state.latestRequestId) {
+        return state
+      }
+      const capped = capGraphToLimits(action.entities, {}, limits)
+      const nextSelectedId =
+        action.selectedId && capped.graph.entities[action.selectedId]
+          ? action.selectedId
+          : Object.keys(capped.graph.entities)[0] ?? null
+      return {
+        ...state,
+        graph: capped.graph,
+        selectedId: nextSelectedId,
+        selectedRelationship: null,
+        undoRedoStack: initialUndoRedoStack,
+        nextCursorByEntity: {},
+        pinnedNodeIds: [],
+        notice: capped.limitReached
+          ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Class view truncated.`
+          : null,
+      }
+    }
+
+    case 'RESTORE_DEEP_LINK': {
+      const totalCount = Object.keys(action.entities).length
+      const capped = capGraphToLimits(action.entities, {}, limits)
+      const keptCount = Object.keys(capped.graph.entities).length
+      const nextSelectedId =
+        action.preferredSelectedId && capped.graph.entities[action.preferredSelectedId]
+          ? action.preferredSelectedId
+          : Object.keys(capped.graph.entities)[0] ?? null
+      return {
+        ...state,
+        graph: capped.graph,
+        selectedId: nextSelectedId,
+        selectedRelationship: null,
+        undoRedoStack: initialUndoRedoStack,
+        nextCursorByEntity: {},
+        pinnedNodeIds: [],
+        drillDownBreadcrumb: null,
+        latestRequestId: state.latestRequestId + 1,
+        notice: capped.limitReached
+          ? `Loaded ${keptCount} of ${totalCount} entities from shared link (visible graph limit reached: ${limits.maxNodes} nodes / ${limits.maxEdges} edges).`
+          : `Loaded ${keptCount} entities from shared link.`,
+      }
+    }
+
+    case 'RESTORE_SESSION': {
+      const totalEntities = Object.keys(action.session.entities).length
+      const capped = capGraphToLimits(
+        action.session.entities,
+        action.session.relationships,
+        limits,
+      )
+      const keptNodes = Object.keys(capped.graph.entities).length
+      const keptEdges = Object.keys(capped.graph.relationships).length
+      const nextSelectedId =
+        action.session.selected_id && capped.graph.entities[action.session.selected_id]
+          ? action.session.selected_id
+          : Object.keys(capped.graph.entities)[0] ?? null
+      const nextPinned = Array.from(
+        new Set(
+          (action.session.pinned_nodes ?? []).filter((id) =>
+            Boolean(capped.graph.entities[id]),
+          ),
+        ),
+      )
+      const notice =
+        action.source === 'auto'
+          ? capped.limitReached
+            ? `Restored active session (${keptNodes} nodes, ${keptEdges} edges; visible graph limit reached: ${limits.maxNodes} nodes / ${limits.maxEdges} edges).`
+            : `Restored active session (${keptNodes} nodes).`
+          : capped.limitReached
+            ? `Restored session "${action.session.name || 'Untitled'}" (${keptNodes} of ${totalEntities} entities, ${keptEdges} edges; visible graph limit reached: ${limits.maxNodes} nodes / ${limits.maxEdges} edges).`
+            : `Restored session "${action.session.name || 'Untitled'}" (${keptNodes} entities).`
+      return {
+        ...state,
+        graph: capped.graph,
+        selectedId: nextSelectedId,
+        selectedRelationship: null,
+        undoRedoStack: initialUndoRedoStack,
+        nextCursorByEntity: {},
+        pinnedNodeIds: nextPinned,
+        drillDownBreadcrumb: null,
+        latestRequestId: state.latestRequestId + 1,
+        notice,
+      }
+    }
+
+    case 'RESET_GRAPH':
+      return {
+        ...state,
+        graph: emptyGraph,
+        selectedId: null,
+        selectedRelationship: null,
+        undoRedoStack: initialUndoRedoStack,
+        nextCursorByEntity: {},
+        pinnedNodeIds: [],
+        latestRequestId: state.latestRequestId + 1,
+        drillDownBreadcrumb: action.clearBreadcrumb ? null : state.drillDownBreadcrumb,
+        notice: action.notice ?? null,
+      }
+
+    case 'CLEAR_CURSORS':
+      return {
+        ...state,
+        nextCursorByEntity: {},
+      }
+
+    case 'SET_NOTICE':
+      return {
+        ...state,
+        notice: action.notice,
+      }
+
+    case 'CLEAR_BREADCRUMB':
+      return {
+        ...state,
+        drillDownBreadcrumb: null,
+      }
+
+    case 'SELECT_CLUSTER':
+      return {
+        ...state,
+        selectedClusterIri: action.classIri,
+      }
+
+    default:
+      return state
+  }
 }
 
 function uniqueEntities(entities: GraphEntity[]): GraphEntity[] {
