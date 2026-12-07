@@ -212,9 +212,23 @@ class GraphExpansion:
 
 
 @strawberry.type
+class GraphPathStep:
+    source: Entity
+    target: Entity
+    relation: str
+    direction: TraversalDirectionValue
+    predicate_iri: str | None = None
+    predicate_label: str | None = None
+    is_inferred: bool = False
+    source_graph: str | None = None
+    explanation_handle: str | None = None
+
+
+@strawberry.type
 class GraphPath:
     entities: list[Entity]
     relations: list[str]
+    steps: list[GraphPathStep] = strawberry.field(default_factory=list)
 
 @strawberry.type
 class PathResult:
@@ -722,7 +736,21 @@ class Query:
         if result.path:
             path = GraphPath(
                 entities=[_to_api_entity(e) for e in result.path.entities],
-                relations=list(result.path.relations)
+                relations=list(result.path.relations),
+                steps=[
+                    GraphPathStep(
+                        source=_to_api_entity(step.source),
+                        target=_to_api_entity(step.target),
+                        relation=step.relation,
+                        direction=TraversalDirectionValue(step.direction.value),
+                        predicate_iri=step.predicate_iri or None,
+                        predicate_label=step.predicate_label,
+                        is_inferred=step.is_inferred,
+                        source_graph=step.source_graph,
+                        explanation_handle=step.explanation_handle,
+                    )
+                    for step in result.path.steps
+                ],
             )
             
         return PathResult(
@@ -765,7 +793,7 @@ class Query:
             available=False,
             proof_steps=[],
             reasoner=None,
-            message="Explanation service is not yet available. The inference was produced by the configured reasoner.",
+            message="Explanation service is not yet available.",
         )
 
     @strawberry.field
@@ -923,11 +951,15 @@ class Query:
                     metadata = {}
 
         profile = _graph_service(info).get_active_profile()
-        reasoner_name = profile.reasoning.profile_name if hasattr(profile, "reasoning") else None
-        triple_count = int(metadata.get("triple_count", 0))  # type: ignore[arg-type]
-        inferred_count = int(metadata.get("inferred_triple_count", 0))  # type: ignore[arg-type]
-        consistency = str(metadata.get("consistency", "consistent" if inferred_count > 0 else "unknown"))
-        validation_summary = str(metadata.get("validation_summary", "Passed" if consistency == "consistent" else "unknown"))
+        triple_count = int(metadata.get("triple_count") or 0)  # type: ignore[arg-type]
+        inferred_count = int(metadata.get("inferred_triple_count") or 0)  # type: ignore[arg-type]
+        status = str(metadata.get("status") or "unknown")
+        consistency = str(metadata.get("consistency") or "unknown")
+        validation_summary = str(metadata.get("validation_summary") or "unknown")
+        reasoner_status = str(metadata.get("reasoner_status") or "unknown")
+        raw_reasoner_name = metadata.get("reasoner_name") or metadata.get("reasoning_profile")
+        reasoner_name = str(raw_reasoner_name) if raw_reasoner_name else None
+        semantic_profile = str(metadata.get("semantic_profile") or profile.package_id)
         raw_unsatisfiable = metadata.get("unsatisfiable_classes", [])
         unsatisfiable_classes = [str(c) for c in raw_unsatisfiable] if isinstance(raw_unsatisfiable, list) else []
         raw_unsupported = metadata.get("unsupported_constructs", [])
@@ -946,12 +978,12 @@ class Query:
 
         return BuildStatusType(
             build_id=build_id,
-            status="ready",
+            status=status,
             consistency=consistency,
             triple_count=triple_count,
             inferred_count=inferred_count,
-            semantic_profile=profile.package_id,
-            reasoner_status="completed" if inferred_count > 0 else "none",
+            semantic_profile=semantic_profile,
+            reasoner_status=reasoner_status,
             reasoner_name=reasoner_name,
             validation_summary=validation_summary,
             unsatisfiable_classes=unsatisfiable_classes,
@@ -1074,6 +1106,7 @@ schema = strawberry.Schema(
         GraphRelationship,
         GraphExpansion,
         GraphPath,
+        GraphPathStep,
         PathResult,
         ComparisonResult,
         CompactIRIType,

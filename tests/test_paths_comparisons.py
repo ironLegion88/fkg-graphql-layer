@@ -6,6 +6,7 @@ from domain.models import (
     GraphRelationship,
     PathOptions,
     PathStatus,
+    TraversalDirection,
 )
 from domain.ontology_profile import load_ontology_profile
 from services.graph_service import GraphService
@@ -41,6 +42,9 @@ async def test_find_path_success(service: GraphService) -> None:
     assert len(result.path.entities) == 3
     assert result.path.entities[0].id == "grape:test"
     assert result.path.entities[-1].id == "region:test"
+    assert len(result.path.steps) == 2
+    assert result.path.steps[0].direction == TraversalDirection.INCOMING
+    assert result.path.steps[1].direction == TraversalDirection.OUTGOING
 
 
 @pytest.mark.asyncio

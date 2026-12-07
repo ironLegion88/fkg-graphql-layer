@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
+
 from api.graphql_schema import schema
 from domain.ontology_profile import load_ontology_profile
 from services.graph_service import GraphService
@@ -150,11 +155,14 @@ async def test_get_active_profile_query() -> None:
     assert result.data["get_active_profile"]["metadata"]["package_id"] is not None
 
 
-async def test_get_build_status_query() -> None:
+async def test_get_build_status_query(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("RDF_STORE_PATH", str(tmp_path))
     entities, relationships, _ = wine_graph_fixture()
     service = GraphService(FakeGraphRepository(entities, relationships), get_profile())
-    result = await schema.execute(
-        """
+    query = """
         query GetBuildStatus {
           get_build_status {
             build_id
@@ -174,17 +182,55 @@ async def test_get_build_status_query() -> None:
             }
           }
         }
-        """,
+        """
+
+    missing_result = await schema.execute(
+        query,
         context_value={"graph_service": service, "role": "operator", "active_build_id": "test_bld_123"},
     )
+    assert missing_result.errors is None
+    assert missing_result.data is not None
+    missing_status = missing_result.data["get_build_status"]
+    assert missing_status["build_id"] == "test_bld_123"
+    assert missing_status["status"] == "unknown"
+    assert missing_status["consistency"] == "unknown"
+    assert missing_status["reasoner_status"] == "unknown"
+    assert missing_status["reasoner_name"] is None
+    assert missing_status["validation_summary"] == "unknown"
+    assert missing_status["semantic_profile"] is not None
+    assert isinstance(missing_status["unsatisfiable_classes"], list)
 
-    assert result.errors is None
-    assert result.data is not None
-    status = result.data["get_build_status"]
-    assert status["build_id"] == "test_bld_123"
-    assert status["status"] == "ready"
-    assert status["semantic_profile"] is not None
-    assert isinstance(status["unsatisfiable_classes"], list)
+    build_dir = tmp_path / "builds" / "test_bld_123"
+    build_dir.mkdir(parents=True)
+    (build_dir / "store-manifest.json").write_text(
+        json.dumps(
+            {
+                "status": "ready",
+                "reasoning_profile": "rdfs-wine-parity",
+                "reasoner_name": "rdfs-wine-parity",
+                "reasoner_status": "completed",
+                "consistency": "unknown",
+                "validation_summary": "unknown",
+                "triple_count": 3648,
+                "inferred_triple_count": 791,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    recorded_result = await schema.execute(
+        query,
+        context_value={"graph_service": service, "role": "operator", "active_build_id": "test_bld_123"},
+    )
+    assert recorded_result.errors is None
+    assert recorded_result.data is not None
+    recorded_status = recorded_result.data["get_build_status"]
+    assert recorded_status["status"] == "ready"
+    assert recorded_status["consistency"] == "unknown"
+    assert recorded_status["reasoner_status"] == "completed"
+    assert recorded_status["reasoner_name"] == "rdfs-wine-parity"
+    assert recorded_status["triple_count"] == 3648
+    assert recorded_status["inferred_count"] == 791
 
 
 async def test_get_explanation_stub() -> None:
