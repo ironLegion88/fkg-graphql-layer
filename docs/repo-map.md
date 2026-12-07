@@ -1,6 +1,6 @@
 # Repository Map
 
-- **Verified against:** the code at commit `4fb5516` (merged into `main`), on 2026-11-28.
+- **Verified against:** `fix/5-remediation-slice-1` (post-slice-1, updating the 2026-11-28 `4fb5516` baseline).
 - **Purpose:** let a reader find the right file without opening the wrong ones. Start at `AGENTS.md` in the repo root; come here for detail.
 
 Line counts and line anchors were read from the code at that commit. They drift. If an anchor is off, search for the symbol name. When the map and the code disagree, the code is right; please correct the map.
@@ -24,8 +24,8 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (not built into any store by the repo)
 ├── scripts/                Fixture and label generators
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit)
-├── tests/                  pytest (146 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 142, Playwright 32)
+├── tests/                  pytest (150 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 154, Playwright 32 mocked + 11 real-backend)
 ├── docs/                   Requirements, plans, reports (see section 9 for which to trust)
 ├── AGENTS.md, CLAUDE.md    Agent entry point (CLAUDE.md only imports AGENTS.md)
 ├── README.md               Human quick start and honest status
@@ -71,19 +71,19 @@ The store keeps provenance in named graphs:
 
 | File | Lines | Role | Key symbols and anchors |
 |---|---:|---|---|
-| `main.py` | 144 | App entry | `lifespan` :26 (loads profile, opens store, builds repositories); `get_graphql_context` :57; `/health` :93; `/health/readiness` :99 |
-| `api/graphql_schema.py` | 1097 | All GraphQL types, mappers and the 21 resolvers | Types :68-483; `_to_api_entity` :486 (still maps Wine/Winery/Region/Grape); `TraversalInput` :188; `SearchInput` :552; role helpers `_graph_service` :583, `_semantic_repository` :590; `class Query` :608; `schema = …` :1065 with `auto_camel_case=False` |
+| `main.py` | 148 | App entry | `lifespan` :26 (loads profile, opens store, builds repositories); `get_graphql_context` :57; `/health` :93; `/health/readiness` :99 |
+| `api/graphql_schema.py` | 1130 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :215; `GraphPath` :228; `_to_api_entity` :500 (still maps Wine/Winery/Region/Grape); `TraversalInput` :188; `SearchInput` :566; role helpers `_graph_service` :597, `_semantic_repository` :604; `class Query` :622; `schema = …` :1097 with `auto_camel_case=False` |
 | `api/security.py` | 111 | Strawberry extension | `on_operation` :29 (deadline + default role), `on_validate` :38 (depth/field counting), `on_execute` :106 (timeout) |
 | `services/graph_service.py` | 191 | Facade used by resolvers | `GraphServiceLimits` :27; `search` :79; `expand_graph` :110; `find_path` :130; `compare_entities` :143; `_normalize_traversal` :170 |
 | `services/exceptions.py` | 49 | Error codes and exceptions | `GraphQLErrorCode` :6; `GraphServiceError` :25; `EntityNotFoundError` :33; `InvalidTraversalError` :39; `GraphBackendError` :45 |
 | `services/repository_factory.py` | 28 | Chooses the adapter from `GRAPH_BACKEND` | `create_graph_repository` :13 |
 | `services/graph_retrieval.py` | 433 | Legacy GraphDB adapter (Wine-specific, incomplete against the port) | `GraphRetrievalService` :70 |
-| `domain/models.py` | 154 | Frozen dataclasses for the graph API | `GraphEntity` :21; `GraphRelationship` :32; `TraversalOptions` :48; `SearchOptions` :62; `PathOptions` :77; `GraphExpansion` :97; `ExpansionPreview` :112; `GraphPath` :118; `PathStatus` :125; `PathResult` :140; `ComparisonResult` :147 |
+| `domain/models.py` | 170 | Frozen dataclasses for the graph API | `GraphEntity` :21; `GraphRelationship` :32; `TraversalOptions` :48; `SearchOptions` :62; `PathOptions` :77; `GraphExpansion` :97; `ExpansionPreview` :112; `GraphPathStep` :118; `GraphPath` :133; `PathStatus` :141; `PathResult` :156; `ComparisonResult` :163 |
 | `domain/semantic_models.py` | 111 | Dataclasses for schema browsing | `CompactIRI` :22; `ResourceMetadata` :68; `ClassInfo` :83; `PropertyInfo` :98 |
 | `domain/ports.py` | 73 | Protocols the adapters implement | `GraphRepository` :22; `SemanticRepository` :67 |
 | `domain/traversal.py` | 117 | Pagination and opaque cursors | `paginate_relationships` :20; `encode_cursor` :76; `decode_cursor_offset` :87 |
 | `domain/ontology_profile.py` | 151 | Pydantic schema of the runtime profile | `OntologyPackage` :116; `load_ontology_profile` :141 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
-| `adapters/oxigraph/repository.py` | 599 | Entity, search, expansion, path, comparison | `OxigraphSettings` :44; `_search_entities` :185; `_search` :222; `_get_expansion_preview` :282; `_get_relationships` :316; `_expand_graph` :404; `_find_shortest_path` :422; `_compare_entities` :493; `_kind_for` :555; `_label_for` :564 |
+| `adapters/oxigraph/repository.py` | 704 | Entity, search, expansion, path, comparison | `OxigraphSettings` :45; `_search_entities` :186; `_search` :223; `_get_expansion_preview` :283; `_get_relationships` :317; `_expand_graph` :405; `_find_shortest_path` :423; `_build_graph_path` :549; `_compare_entities` :598; `_kind_for` :660; `_label_for` :669 |
 | `adapters/oxigraph/semantic_repository.py` | 244 | Resource/class/property metadata, lists, overview edges | `_get_resource_metadata` :74; `_get_class_info` :107; `_get_property_info` :145; `_list_classes` :184; `_list_properties` :193; `_get_class_instances` :203; `_get_inter_class_edges` :219 |
 | `core/telemetry.py` | 77 | Request logging | `TelemetryMiddleware` :21 |
 
@@ -93,27 +93,27 @@ The full SDL is in `docs/schema.graphql`. There is no mutation or subscription t
 
 | Query | Resolver (`api/graphql_schema.py`) | Next hop |
 |---|---:|---|
-| `get_wine` | :611 | `GraphService.get_wine` (legacy) |
-| `get_entity` | :622 | `GraphService.get_entity` → `repository._get_entity` |
-| `search_entities` | :630 | `repository._search_entities` (legacy, SPARQL `LIMIT 250`) |
-| `get_neighbors` | :643 | `repository._get_relationships` |
-| `get_relationships` | :656 | `repository._get_relationships` |
-| `expand_graph` | :669 | `GraphService.expand_graph` → `repository._expand_graph` → `domain/traversal.paginate_relationships` |
-| `expand` | :694 | `repository.expand` (legacy) |
-| `find_path` | :708 | `GraphService.find_path` → `repository._find_shortest_path` |
-| `compare` | :734 | `GraphService.compare_entities` → `repository._compare_entities` |
-| `get_explanation` | :757 | none (stub) |
-| `get_active_profile` | :771 | in-memory profile + `active_build_id` |
-| `get_resource_metadata` | :813 | `semantic_repository._get_resource_metadata` |
-| `get_class_info` | :826 | `semantic_repository._get_class_info` |
-| `list_classes` | :839 | `semantic_repository._list_classes` |
-| `get_property_info` | :853 | `semantic_repository._get_property_info` |
-| `list_properties` | :866 | `semantic_repository._list_properties` |
-| `get_expansion_preview` | :880 | `repository._get_expansion_preview` |
-| `search` | :895 | `GraphService.search` → `repository._search` |
-| `get_build_status` | :909 | reads `store-manifest.json` inside the resolver |
-| `get_overview` | :962 | `semantic_repository.list_classes` + `_get_inter_class_edges` |
-| `get_class_instances` | :1040 | `semantic_repository._get_class_instances` |
+| `get_wine` | :626 | `GraphService.get_wine` (legacy) |
+| `get_entity` | :637 | `GraphService.get_entity` → `repository._get_entity` |
+| `search_entities` | :645 | `repository._search_entities` (legacy, SPARQL `LIMIT 250`) |
+| `get_neighbors` | :658 | `repository._get_relationships` |
+| `get_relationships` | :671 | `repository._get_relationships` |
+| `expand_graph` | :684 | `GraphService.expand_graph` → `repository._expand_graph` → `domain/traversal.paginate_relationships` |
+| `expand` | :709 | `repository.expand` (legacy) |
+| `find_path` | :723 | `GraphService.find_path` → `repository._find_shortest_path` (returns `entities`, `relations`, `steps`) |
+| `compare` | :763 | `GraphService.compare_entities` → `repository._compare_entities` |
+| `get_explanation` | :786 | none (stub) |
+| `get_active_profile` | :800 | in-memory profile + `active_build_id` |
+| `get_resource_metadata` | :842 | `semantic_repository._get_resource_metadata` |
+| `get_class_info` | :855 | `semantic_repository._get_class_info` |
+| `list_classes` | :868 | `semantic_repository._list_classes` |
+| `get_property_info` | :882 | `semantic_repository._get_property_info` |
+| `list_properties` | :895 | `semantic_repository._list_properties` |
+| `get_expansion_preview` | :909 | `repository._get_expansion_preview` |
+| `search` | :924 | `GraphService.search` → `repository._search` |
+| `get_build_status` | :938 | reads `store-manifest.json` inside the resolver (defaults missing fields to `"unknown"`) |
+| `get_overview` | :995 | `semantic_repository.list_classes` + `_get_inter_class_edges` |
+| `get_class_instances` | :1073 | `semantic_repository._get_class_instances` |
 
 ---
 
@@ -129,7 +129,7 @@ python -m ingestion.build_store --manifest <yaml> --output <dir>
 
 | File | Lines | Role | Key symbols |
 |---|---:|---|---|
-| `ingestion/build_store.py` | 284 | Build CLI and pipeline | `build_store` :54; `_load_store` :136; `_write_build_metadata` :188; `_promote` :247; `main` :268 (`--manifest`, `--output`, `--force`, `--dry-run`) |
+| `ingestion/build_store.py` | 290 | Build CLI and pipeline | `build_store` :54; `_load_store` :136; `_write_build_metadata` :188; `_promote` :252; `main` :273 (`--manifest`, `--output`, `--force`, `--dry-run`) |
 | `ingestion/manifest.py` | 137 | Build manifest schema and build ID | `RDFSourceManifest` :49; `resolve_sources` :78; `calculate_build_id` :101 |
 | `ingestion/imports.py` | 151 | `owl:imports` allowlist, local mapping, checksums | `ImportResolver` :29 |
 | `ingestion/security.py` | 68 | Path containment, 50 MB size limit, parse wrapper | `validate_source_path` :19; `validate_file_size` :40; `safe_parse_rdf` :49 |
@@ -150,16 +150,16 @@ Only Wine has a committed build manifest.
 
 ## 5. Frontend files (`frontend/src/`)
 
-Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`), Vite 8, `graphql-request`, `@tanstack/react-query`, Cytoscape.js (`react-cytoscapejs`, `cytoscape-dagre`), `@cosmos.gl/graph`, `lucide-react`. No state library: `App.tsx` holds state in `useState`, and pure helpers live in `graph/state.ts`.
+Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`), Vite 8, `graphql-request`, `@tanstack/react-query`, Cytoscape.js (`react-cytoscapejs`, `cytoscape-dagre`), `@cosmos.gl/graph`, `lucide-react`. No external state library: `App.tsx` wires `useReducer(graphWorkspaceReducer)` from `graph/state.ts` for graph/selection/history/pin/cursor/notice state alongside UI filter/dialog `useState` hooks.
 
 | File | Lines | Role |
 |---|---:|---|
 | `main.tsx` | 28 | Mounts `App` in a `QueryClientProvider`; `?benchmark=1` runs the renderer benchmark instead |
-| `App.tsx` | 1974 | All application state and handlers; composes every panel (see the section map below) |
-| `api/graph.ts` | 538 | The GraphQL client, every query document and one fetch function per query |
-| `interfaces/models.ts` | 287 | TypeScript types mirroring the API (snake_case fields) |
+| `App.tsx` | 2001 | Application workspace wiring (`graphWorkspaceReducer` + request sequencing/abort) and UI panels (see section map below) |
+| `api/graph.ts` | 574 | The GraphQL client, every query document, `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
+| `interfaces/models.ts` | 300 | TypeScript types mirroring the API (snake_case fields, including `GraphPathStep`) |
 | `interfaces/renderers.ts` | 35 | Renderer prop contracts (`DetailGraphRenderer`, `OverviewGraphRenderer`) |
-| `graph/state.ts` | 330 | Pure graph functions: `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
+| `graph/state.ts` | 1069 | Pure workspace reducer (`graphWorkspaceReducer`), `capGraphToLimits`, `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
 | `graph/CytoscapeGraph.tsx` | 397 | Detail canvas; imperative handle (`fit`, `focusNode`, `runLayout`, camera and positions) |
 | `graph/styling.ts` | 140 | `getNodeStyling`, `buildCytoscapeElements` (profile categories → shapes and colours) |
 | `graph/ExpansionPreviewDialog.tsx` | 274 | Dialog to pick predicate groups before expanding |
@@ -179,13 +179,13 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | `inspector/ClassInspector.tsx` | 391 | Class tab |
 | `inspector/PropertyInspector.tsx` | 316 | Property tab |
 | `inspector/ProvenancePanel.tsx` | 248 | Provenance tab and the "Why?" button |
-| `inspector/ConsistencyPanel.tsx` | 307 | Consistency tab (`get_build_status`) |
-| `exploration/PathBuilder.tsx` | 547 | Paths tab (`find_path`) |
+| `inspector/ConsistencyPanel.tsx` | 338 | Consistency tab (`get_build_status`; displays honest `unknown` state when unchecked) |
+| `exploration/PathBuilder.tsx` | 562 | Paths tab (`find_path` with `steps` direction and inferred markers) |
 | `exploration/EntityComparison.tsx` | 666 | Compare tab (`compare`) |
-| `exploration/ExplanationPanel.tsx` | 251 | "Why?" dialog (`get_explanation`) |
+| `exploration/ExplanationPanel.tsx` | 246 | "Why?" dialog (`get_explanation`) |
 | `views/VisibleGraphTable.tsx` | 691 | Table of every visible relationship |
 | `views/HierarchyTreeView.tsx` | 492 | Generic accessible tree |
-| `views/treeBuilders.tsx` | 386 | Builders for path, comparison, proof and class trees |
+| `views/treeBuilders.tsx` | 391 | Builders for path, comparison, proof and class trees |
 | `session/SessionManager.tsx` | 664 | Save / restore / share dialog |
 | `session/sessionSchema.ts` | 225 | `serializeSession`, `deserializeSession`, version constant |
 | `session/sessionCompatibility.ts` | 201 | `checkCompatibility`, `filterSessionForPartialRestore` |
@@ -204,22 +204,22 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 | Lines | What is there |
 |---|---|
-| 93-160 | State declarations (`graph`, `selectedId`, `undoRedoStack`, `nextCursorByEntity`, filters, view mode, session state) |
-| 163-360 | Effects: profile and overview queries, WebGL fallback, startup deep-link and auto-restore (211-265), auto-save (268-303), URL-hash sync (306-331), global shortcuts (334-360) |
-| 389-427 | `applyExpansion`, `expansionRequest`, `updateNotice` |
-| 429-533 | `inspectEntity`, `performExpansion`, `expandSelected`, `handleConfirmPreviewExpand` |
-| 535-654 | `cancelMultiHop`, `executeMultiHopExpansion` |
-| 656-695 | `resetGraph`, `handleRestoreSession`, `handleClearSession` |
-| 697-739 | `handleDrillDownToClass` |
-| 741-820 | fit, focus, pin, `handleUndo`, `handleRedo`, collapse, remove |
-| 822-863 | Undo/redo shortcuts; filter setters |
-| 865-915 | `handleHighlightPath`, comparison pins, `handleOpenExplanation` |
-| 918-1089 | Command-palette actions |
-| 1092-1230 | Left panel (tab bar and five tabs) |
-| 1233-1572 | Centre panel (toolbar, notice, summary, table / overview / canvas) |
-| 1574-1830 | Traversal controls (hop mode, depth, direction, predicates, expand buttons, connections table) |
-| 1833-1892 | Inspector wiring and header actions |
-| 1894-1971 | Render tree (shell, palette, preview dialog, explanation panel, session manager) |
+| 91-184 | Workspace `useReducer(graphWorkspaceReducer)` + UI filter/dialog `useState` and abort/sequence refs |
+| 185-372 | Effects: profile and overview queries, WebGL fallback, startup deep-link and auto-restore (229-279), auto-save (282-317), URL-hash sync (320-345), global shortcuts (348-372) |
+| 422-430 | `expansionRequest` helper |
+| 432-588 | `inspectEntity`, `performExpansion`, `expandSelected`, `handleConfirmPreviewExpand` (abort + `requestId` guarded) |
+| 590-722 | `cancelMultiHop`, `executeMultiHopExpansion` |
+| 724-759 | `resetGraph`, `handleRestoreSession`, `handleClearSession` |
+| 760-830 | `handleDrillDownToClass` |
+| 832-869 | fit, focus, pin, `handleUndo`, `handleRedo`, collapse, remove |
+| 870-910 | Undo/redo shortcuts; filter setters |
+| 912-940 | `handleHighlightPath` (uses `path.steps`), comparison pins, `handleOpenExplanation` |
+| 942-1114 | Command-palette actions |
+| 1116-1255 | Left panel (tab bar and five tabs) |
+| 1257-1594 | Centre panel (toolbar, notice, summary, table / overview / canvas) |
+| 1596-1858 | Traversal controls (hop mode, depth, direction, predicates, expand buttons, connections table) |
+| 1860-1919 | Inspector wiring and header actions |
+| 1921-2001 | Render tree (shell, palette, preview dialog, explanation panel, session manager) |
 
 ---
 
@@ -228,7 +228,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 | Feature | Frontend | Backend |
 |---|---|---|
 | Search | `navigation/SearchPanel.tsx` → `advancedSearch` in `api/graph.ts` | `search` resolver → `repository._search` |
-| Select and expand an entity | `App.tsx` `inspectEntity`, `expandSelected`, `applyExpansion`; `graph/state.ts` `mergeExpansion` | `expand_graph` → `repository._expand_graph`, `domain/traversal.py` |
+| Select and expand an entity | `App.tsx` `inspectEntity`, `expandSelected`; `graph/state.ts` `graphWorkspaceReducer`, `mergeExpansion` | `expand_graph` → `repository._expand_graph`, `domain/traversal.py` |
 | Expansion preview | `graph/ExpansionPreviewDialog.tsx`; `App.tsx` `handleConfirmPreviewExpand` | `get_expansion_preview` → `repository._get_expansion_preview` |
 | Multi-hop | `App.tsx` `executeMultiHopExpansion` (client loop of one-hop calls) | none beyond `expand_graph` |
 | Undo, redo, collapse, remove | `graph/state.ts`; `App.tsx` 761-820 | — |
@@ -238,9 +238,9 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 | Class and property browsing | `navigation/ClassTree.tsx`, `PropertyBrowser.tsx`; `inspector/ClassInspector.tsx`, `PropertyInspector.tsx` | `list_classes`, `list_properties`, `get_class_info`, `get_property_info` |
 | Resource inspector | `inspector/InspectorPanel.tsx`, `ResourceInspector.tsx` | `get_resource_metadata` |
 | Asserted vs inferred | `inspector/ProvenancePanel.tsx`; `graph/styling.ts`; `views/VisibleGraphTable.tsx` | `repository._get_relationships` (`is_inferred`, `source_graph`) |
-| Consistency panel | `inspector/ConsistencyPanel.tsx` | `get_build_status`; `/health/readiness` in `main.py` |
+| Consistency panel | `inspector/ConsistencyPanel.tsx` | `get_build_status` (reads recorded manifest, defaults missing fields to `unknown`); `/health/readiness` in `main.py` |
 | "Why?" explanation | `inspector/ProvenancePanel.tsx`, `exploration/ExplanationPanel.tsx` | `get_explanation` (stub); `ingestion/reasoners/*` |
-| Paths | `exploration/PathBuilder.tsx`; `App.tsx` `handleHighlightPath` | `find_path` → `repository._find_shortest_path` |
+| Paths | `exploration/PathBuilder.tsx`; `App.tsx` `handleHighlightPath` | `find_path` → `repository._find_shortest_path` (`GraphPath.steps` direction & provenance) |
 | Comparison | `exploration/EntityComparison.tsx` | `compare` → `repository._compare_entities` |
 | Sessions | `session/*`; `App.tsx` 211-303 and 666-695 | none (browser only) |
 | Deep links | `session/deepLinks.ts`; `App.tsx` 216-240 and 306-331 | none |
@@ -255,10 +255,11 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (146 in total), so parametrised cases count separately.
+Counts are collected test items (150 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
+| `test_c5_status_and_paths.py` | 4 | Real store `find_path.steps`, `/health/readiness`, and `get_build_status` |
 | `test_traversal.py` | 7 | Pure pagination and cursor functions |
 | `test_oxigraph_repository.py` | 6 | Real repository on an in-memory store |
 | `test_oxigraph_semantic_repository.py` | 2 | Real semantic repository |
@@ -289,13 +290,14 @@ Counts are collected test items (146 in total), so parametrised cases count sepa
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
 
-### Frontend unit tests (vitest, 142 tests in 18 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 154 tests in 18 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts`, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 
-### Browser tests (`frontend/e2e/`, Playwright, 32 tests in 10 specs)
+### Browser tests (`frontend/e2e/`, Playwright, 43 tests across 2 projects)
 
-Every spec calls `setupMockGraphQL` from `e2e/fixtures/mockApi.ts`, which answers all `**/graphql` requests with canned Food-flavoured data. `playwright.config.ts` starts only the Vite dev server. No test talks to the backend.
+- `chromium` project (`32` tests in 10 specs): every spec calls `setupMockGraphQL` from `e2e/fixtures/mockApi.ts`, which answers all `**/graphql` requests with canned Food-flavoured data (`playwright.config.ts` starts only the Vite dev server).
+- `real-backend` project (`11` tests in 2 specs under `e2e/real-backend/`): `e2e/real-backend/fixtures/realServer.ts` builds the Wine ontology (`config/rdf-sources.yaml`) into an `os.tmpdir()` scratch directory and starts real Uvicorn + Vite servers with zero API mocking.
 
 ---
 

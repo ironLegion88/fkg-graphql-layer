@@ -1,6 +1,6 @@
 # Agent Guide — FKG GraphQL Layer
 
-Read this first. Last verified 2026-11-28 against the code at commit `4fb5516`.
+Read this first. Last verified 2026-12-07 on branch `fix/5-remediation-slice-1` (remediation slice 1).
 
 ## What this is
 
@@ -10,7 +10,7 @@ A FastAPI + Strawberry GraphQL facade over RDF/OWL data in an embedded PyOxigrap
 
 1. **This file** — commands, conventions, traps.
 2. **`docs/repo-map.md`** — every source file with its role and line anchors, a feature-to-file table, the `App.tsx` section map, test and document indexes.
-3. **`docs/schema.graphql`** — the API contract (generated; 21 queries, no mutations). Read this instead of the 1,097-line `api/graphql_schema.py` when you only need field names and shapes.
+3. **`docs/schema.graphql`** — the API contract (generated; 21 queries, no mutations). Read this instead of the 1,130-line `api/graphql_schema.py` when you only need field names and shapes.
 4. **`docs/project-status-2026-11-21.md`** — what is broken, grouped by root cause (C1–C14). Read section 2 before touching the area you are working in.
 5. **`docs/ontology-graph-explorer-requirements.md`** — only to look up the text of a requirement ID.
 6. **`docs/next-steps.md`** — work in progress, parked owner decisions and long-run objectives.
@@ -27,7 +27,7 @@ The shell is Windows PowerShell. Run backend commands from the repo root and fro
 
 ```powershell
 # Backend
-.venv\Scripts\python.exe -m pytest                         # 146 tests, about 10 s
+.venv\Scripts\python.exe -m pytest                         # 150 tests, about 10 s
 .venv\Scripts\python.exe -m pytest tests\test_traversal.py -q
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m uvicorn main:app --port 8000   # needs a built store (see below)
@@ -37,11 +37,13 @@ The shell is Windows PowerShell. Run backend commands from the repo root and fro
 .venv\Scripts\python.exe -m ingestion.lifecycle --output .data\oxigraph list
 
 # Frontend (cd frontend)
-npm test                                  # vitest, 142 tests
+npm test                                  # vitest, 154 tests
 npx vitest run src/graph/state.test.ts
 npx eslint .                              # 0 errors, 3 warnings expected
 npm run build                             # tsc -b && vite build
-npx playwright test                       # 32 tests, mocked API, starts Vite itself
+npx playwright test --project=chromium    # 32 tests, mocked API, starts Vite itself
+npx playwright test --project=real-backend # 11 tests, temp Wine store + real API + Vite
+npx playwright test                       # 43 tests across both projects
 npx vite --port 5173                      # dev server; expects the API at http://localhost:8000/graphql
 ```
 
@@ -72,7 +74,7 @@ frontend (App.tsx state → api/graph.ts) ──GraphQL──▶ api/graphql_sch
 - `domain/` holds plain dataclasses and Protocol ports; no storage imports.
 - SPARQL and `pyoxigraph` appear only under `adapters/oxigraph/` and `ingestion/`.
 - Two unrelated config files: the **build manifest** (`config/rdf-sources.yaml`) and the **runtime profile** (`config/*-profile.yaml`, `fixtures/food_profile.json`).
-- The frontend has no state library. All state is `useState` in `frontend/src/App.tsx` (1,974 lines); pure graph logic is in `frontend/src/graph/state.ts`.
+- The frontend has no external state library. Graph workspace state lives in `useReducer(graphWorkspaceReducer)` (`frontend/src/graph/state.ts`), wired from `frontend/src/App.tsx` (2,001 lines) alongside UI filter/dialog `useState` hooks.
 
 ## Conventions
 
@@ -141,7 +143,7 @@ Keep authorship, review and QA separate: the agent that wrote something does not
 
 ## Traps that cost time
 
-**This list was true on 2026-11-28 at code commit `4fb5516`. A stale trap misleads the next reader, so:**
+**This list reflects 2026-12-07 on `fix/5-remediation-slice-1` (updated from the 2026-11-28 audit). A stale trap misleads the next reader, so:**
 
 - **If you fix a trap, delete its line in the same commit.** If you cannot delete it yet (for example the fix is partial), mark it `FIXED in <commit>:` or `PARTLY FIXED in <commit>:` at the start of the line and say what remains.
 - **If a trap does not reproduce for you, do not just work around it.** Check the code it cites, then delete or correct the line.
@@ -151,22 +153,21 @@ The tag in brackets is the root-cause ID in `docs/project-status-2026-11-21.md`,
 
 *Defects in the code (these should disappear as they are fixed):*
 
-1. **[C1, C2] `App.tsx` graph writes.** `applyExpansion` (line 389) reads `graph` from a stale closure. When changing graph state, use a functional updater or route through `graph/state.ts`, and keep the 500 / 1000 limit in mind. Deep links, session restore and path highlight currently bypass that limit.
-2. **[C4, C5, C6] Do not believe status text in the UI or API.** `get_build_status` reports "consistent" from a default; resource metadata hard-codes `semantic_kind`, `inferred_types`, `restrictions` and more; `get_explanation` is a stub.
-3. **[C6] `reasoning_profile: hermit` builds always fail** (`ingestion/reasoning.py:218`). Use `none` or `rdfs-wine-parity`.
-4. **[C12] `ingestion.build_store` promotes every build it makes.** Never point `--output` at `.data\oxigraph` for an experiment; use a scratch directory.
-5. **[C14] Playwright never touches the backend.** `frontend/e2e/fixtures/mockApi.ts` answers every request, and its values differ from what the backend returns. A green E2E run says nothing about the API.
-6. **[C14] Vitest runs in Node with no DOM library.** Components are rendered to a string; nothing can be clicked and effects do not run. Do not write a test that needs interaction without adding a DOM environment first.
-7. **A requirement ID in a test title or comment is often wrong** (for example `AX-007` used for responsive layout; it means language selection). Check the requirements document.
-8. **`pyproject.toml` says Python 3.10; the code needs 3.11** (`typing.NotRequired`, `datetime.UTC`, `asyncio.timeout`).
-9. **CI** (`.github/workflows/ci.yml`) runs ruff, pytest, vitest and the build only, and only for `main`, `sprint-1/*`, `sprint-2/*`. It does not run ESLint or Playwright, and it has no Java step.
+1. **PARTLY FIXED in slice 1 (`f9fc090`, `2776898`): [C4, C5, C6] Do not believe unverified resource metadata or explanation stubs.** C5 is fixed (`get_build_status` and `/health/readiness` return recorded manifest fields defaulting to `"unknown"`, UI removes invented `"HermiT"` / `"Passed"` copy, and `find_path.steps` returns hop direction and provenance). Remaining: `[C4]` resource metadata hard-codes `semantic_kind`, `inferred_types`, `restrictions` and more; `[C6]` `get_explanation` is still a stub.
+2. **[C6] `reasoning_profile: hermit` builds always fail** (`ingestion/reasoning.py:218`). Use `none` or `rdfs-wine-parity`.
+3. **[C12] `ingestion.build_store` promotes every build it makes.** Never point `--output` at `.data\oxigraph` for an experiment; use a scratch directory.
+4. **PARTLY FIXED in slice 1 (`cc01e6e`): [C14] The `chromium` Playwright project never touches the backend.** `frontend/e2e/fixtures/mockApi.ts` still answers every request in `--project=chromium` (32 tests) with canned Food-flavoured values. Use `npx playwright test --project=real-backend` (11 Wine tests) to exercise a real temp PyOxigraph store, FastAPI, and Vite.
+5. **[C14] Vitest runs in Node with no DOM library.** Components are rendered to a string; nothing can be clicked and effects do not run. Do not write a test that needs interaction without adding a DOM environment first.
+6. **A requirement ID in a test title or comment is often wrong** (for example `AX-007` used for responsive layout; it means language selection). Check the requirements document.
+7. **`pyproject.toml` says Python 3.10; the code needs 3.11** (`typing.NotRequired`, `datetime.UTC`, `asyncio.timeout`).
+8. **CI** (`.github/workflows/ci.yml`) runs ruff, pytest, vitest and the build only, and only for `main`, `sprint-1/*`, `sprint-2/*`. It does not run ESLint or Playwright, and it has no Java step.
 
 *Facts about this machine and checkout (these change when the environment does):*
 
-10. **The local store is the Wine ontology** (3,648 quads), not Food. Nothing in the repo builds the Food fixture.
-11. **Tests in `tests/test_reasoning_providers.py` need Java** on PATH.
-12. **Other branches are checked out in worktrees** under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/`. Use `git log` / `git show` / `git diff`, not checkout.
-13. **`api.ps1` holds a secret.** It is gitignored. Do not read, print or commit it.
+9. **The local store is the Wine ontology** (3,648 quads), not Food. Nothing in the repo builds the Food fixture.
+10. **Tests in `tests/test_reasoning_providers.py` need Java** on PATH.
+11. **Other branches are checked out in worktrees** under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/`. Use `git log` / `git show` / `git diff`, not checkout.
+12. **`api.ps1` holds a secret.** It is gitignored. Do not read, print or commit it.
 
 ## Keeping these files useful
 
