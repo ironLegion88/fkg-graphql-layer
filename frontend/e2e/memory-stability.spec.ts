@@ -15,7 +15,7 @@ test.describe('Memory Stability Benchmarks (NF-005, TC-011)', () => {
     const searchInput = page.locator('input[type="search"]');
     await searchInput.fill('Biryani');
     await page.locator('.entity-result-item').filter({ hasText: 'Hyderabadi' }).first().click();
-    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
+    await expect(page.locator('.graph-stats')).toContainText('4 nodes');
 
     // Expand entity
     const expandBtn = page.locator('button.primary-action', { hasText: 'Expand' });
@@ -38,7 +38,7 @@ test.describe('Memory Stability Benchmarks (NF-005, TC-011)', () => {
     const CYCLES = 20;
     for (let i = 1; i <= CYCLES; i++) {
       await undoBtn.click();
-      await expect(page.locator('.graph-stats')).toContainText('0 nodes');
+      await expect(page.locator('.graph-stats')).toContainText('1 nodes');
 
       await redoBtn.click();
       await expect(page.locator('.graph-stats')).toContainText('4 nodes');

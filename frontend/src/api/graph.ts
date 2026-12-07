@@ -412,17 +412,19 @@ export async function searchEntities(query: string): Promise<GraphEntity[]> {
 
 export async function expandGraph(
   request: ExpansionRequest,
+  signal?: AbortSignal,
 ): Promise<GraphExpansion> {
-  const response = await client.request<{ expand_graph: GraphExpansion }>(
-    expansionQuery,
-    {
+  const response = await client.request<{ expand_graph: GraphExpansion }>({
+    document: expansionQuery,
+    variables: {
       id: request.id,
       cursor: request.cursor ?? null,
       direction: request.direction ?? 'BOTH',
       relations: request.relations?.length ? request.relations : null,
       includeInferred: request.includeInferred ?? true,
     },
-  )
+    signal,
+  })
   return response.expand_graph
 }
 
@@ -466,11 +468,15 @@ export async function getResourceMetadata(iri: string): Promise<ResourceMetadata
   return response.get_resource_metadata
 }
 
-export async function getExpansionPreview(id: string): Promise<ExpansionPreview> {
-  const response = await client.request<{ get_expansion_preview: ExpansionPreview }>(
-    getExpansionPreviewQuery,
-    { id },
-  )
+export async function getExpansionPreview(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ExpansionPreview> {
+  const response = await client.request<{ get_expansion_preview: ExpansionPreview }>({
+    document: getExpansionPreviewQuery,
+    variables: { id },
+    signal,
+  })
   return response.get_expansion_preview
 }
 
@@ -553,11 +559,16 @@ export async function fetchOverview(): Promise<OverviewData> {
   return response.get_overview
 }
 
-export async function fetchClassInstances(classIri: string, limit = 50): Promise<GraphEntity[]> {
-  const response = await client.request<{ get_class_instances: GraphEntity[] }>(
-    getClassInstancesQuery,
-    { classIri, limit },
-  )
+export async function fetchClassInstances(
+  classIri: string,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<GraphEntity[]> {
+  const response = await client.request<{ get_class_instances: GraphEntity[] }>({
+    document: getClassInstancesQuery,
+    variables: { classIri, limit },
+    signal,
+  })
   return response.get_class_instances
 }
 
