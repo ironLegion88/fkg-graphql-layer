@@ -11,8 +11,8 @@ Handed to the next agent in `docs/next-agent-prompt.md`. All three are needed wh
 | # | Work | Done when | Status |
 |---|---|---|---|
 | 1 | Bring `sprint-2/cytoscape` into `main` through a pull request and a merge commit | `origin/main` has the work, CI on `main` is green or explained | **Done** (`PR #2` merged into `main` at `a0de6d8`) |
-| 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Open for owner merge** (`PR #4` on `feat/3-fkg-recipes-spike`) |
-| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Implemented** on `fix/5-remediation-slice-1` (Issue `#5`), ready for PR |
+| 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Done** (`PR #4` merged into `main` at `9f68df0`) |
+| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Open for merge** (`PR #6` on `fix/5-remediation-slice-1`, `Closes #5`) |
 
 ## 2. Only the owner can do these
 

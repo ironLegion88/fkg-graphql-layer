@@ -1,0 +1,98 @@
+package_id: fkg-recipes-spike
+version: 0.1.0
+title: FKG Recipes Spike
+description: Read-only spike mapping recipe and ingredient data from Web-App-for-FKG.in.
+ontology_iris:
+  - https://fkg-india.org/ontology/recipes
+
+sources:
+  - path: ../.data/fkg-spike/rdf/01-schema.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/02-taxonomy-and-ingredients.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/03-recipes-part-01.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/04-recipes-part-02.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+
+imports:
+  mode: disabled
+
+prefixes:
+  base_iri: https://fkg-india.org/ontology/recipes#
+  prefixes:
+    fkg: https://fkg-india.org/ontology/recipes#
+    owl: http://www.w3.org/2002/07/owl#
+    rdfs: http://www.w3.org/2000/01/rdf-schema#
+    rdf: http://www.w3.org/1999/02/22-rdf-syntax-ns#
+    xsd: http://www.w3.org/2001/XMLSchema#
+    skos: http://www.w3.org/2004/02/skos/core#
+
+languages:
+  preferred_languages:
+    - en
+    - hi
+    - ANY
+
+labels:
+  label_predicates:
+    - rdfs:label
+  alternate_label_predicates:
+    - skos:altLabel
+  description_predicates:
+    - rdfs:comment
+
+search:
+  searchable_classes:
+    - fkg:Recipe
+    - fkg:Ingredient
+    - fkg:Cuisine
+    - fkg:Diet
+    - fkg:Course
+
+predicates:
+  traversable_predicates:
+    - hasIngredient
+    - hasCuisine
+    - belongsToDiet
+    - hasCourse
+    - hasReplacement
+
+categories:
+  Recipe:
+    class_iris:
+      - fkg:Recipe
+    label: Recipe
+    color: "#e65100"
+  Ingredient:
+    class_iris:
+      - fkg:Ingredient
+    label: Ingredient
+    color: "#2e7d32"
+  Cuisine:
+    class_iris:
+      - fkg:Cuisine
+    label: Cuisine
+    color: "#d7972f"
+  Diet:
+    class_iris:
+      - fkg:Diet
+    label: Diet
+    color: "#6a1b9a"
+  Course:
+    class_iris:
+      - fkg:Course
+    label: Course
+    color: "#00838f"
+
+reasoning:
+  profile_name: none
+
+limits:
+  max_depth: 1
+  max_nodes: 2000
+  max_edges: 4000
