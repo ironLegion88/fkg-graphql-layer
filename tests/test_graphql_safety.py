@@ -17,19 +17,19 @@ from tests.fakes import FakeGraphRepository
 
 
 @strawberry.type
-class _DepthNode:
+class DepthNode:
     id: str
 
     @strawberry.field
-    def child(self) -> _DepthNode | None:
+    def child(self) -> DepthNode | None:
         return None
 
 
 @strawberry.type
-class _DepthQuery:
+class DepthQuery:
     @strawberry.field
-    def root(self) -> _DepthNode:
-        return _DepthNode(id="root")
+    def root(self) -> DepthNode:
+        return DepthNode(id="root")
 
 
 @pytest.fixture
@@ -128,7 +128,7 @@ async def test_fragment_spread_is_counted_per_alias(fake_service: GraphService) 
 @pytest.mark.asyncio
 async def test_fragment_spread_enforces_depth_at_every_callsite() -> None:
     depth_schema = strawberry.Schema(
-        query=_DepthQuery,
+        query=DepthQuery,
         extensions=[GraphQLSafetyExtension],
         config=StrawberryConfig(auto_camel_case=False),
     )
@@ -150,7 +150,7 @@ async def test_fragment_spread_enforces_depth_at_every_callsite() -> None:
         }
     }
 
-    fragment ThreeLevels on _DepthNode {
+    fragment ThreeLevels on DepthNode {
         child {
             child {
                 id
