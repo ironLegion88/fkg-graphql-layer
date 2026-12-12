@@ -25,7 +25,29 @@ REGION_ENTITY = {
     "description": None,
 }
 
-# Canonical error responses for all 16 error codes (GQ-115)
+# Required GQ-115 codes plus operational error codes
+GQ_115_ERROR_CODES = frozenset(
+    {
+        "NOT_FOUND",
+        "INVALID_ARGUMENT",
+        "INVALID_CURSOR",
+        "INVALID_PREDICATE",
+        "TRAVERSAL_LIMIT",
+        "PATH_BUDGET_EXHAUSTED",
+        "QUERY_TOO_COMPLEX",
+        "TIMEOUT",
+        "CANCELLED",
+        "STORE_NOT_READY",
+        "ONTOLOGY_INCONSISTENT",
+        "REASONER_UNAVAILABLE",
+        "EXPLANATION_UNAVAILABLE",
+        "UNSUPPORTED_SEMANTIC_CONSTRUCT",
+        "FORBIDDEN",
+        "BACKEND_UNAVAILABLE",
+    }
+)
+
+# Canonical error responses for all 18 error codes (16 GQ-115 + BUDGET_EXHAUSTED + INTERNAL_ERROR)
 ERROR_RESPONSES = {
     "NOT_FOUND": {
         "message": "Entity not found",
@@ -90,6 +112,14 @@ ERROR_RESPONSES = {
     "QUERY_TOO_COMPLEX": {
         "message": "Query depth exceeds maximum",
         "extensions": {"code": "QUERY_TOO_COMPLEX"},
+    },
+    "TRAVERSAL_LIMIT": {
+        "message": "Traversal limit exceeded",
+        "extensions": {"code": "TRAVERSAL_LIMIT"},
+    },
+    "PATH_BUDGET_EXHAUSTED": {
+        "message": "Path traversal budget exhausted",
+        "extensions": {"code": "PATH_BUDGET_EXHAUSTED"},
     },
 }
 

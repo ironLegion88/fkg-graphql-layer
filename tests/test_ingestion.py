@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -10,6 +12,7 @@ import yaml
 from pyoxigraph import Store
 
 from ingestion.build_store import build_store
+from ingestion.lifecycle import rollback_build
 
 
 def _write_manifest(
@@ -130,3 +133,56 @@ def test_build_applies_configured_semantic_profile(tmp_path: Path) -> None:
     )
     assert metadata["reasoning_profile"] == "rdfs-wine-parity"
     assert metadata["inferred_triple_count"] == result.inferred_triple_count
+
+
+def test_build_store_records_previous_build_id_and_supports_rollback(tmp_path: Path) -> None:
+    source = tmp_path / "source.ttl"
+    source.write_text('<https://example.org/a> <https://example.org/p> "v1" .\n', encoding="utf-8")
+    manifest_path = _write_manifest(tmp_path)
+    output_root = tmp_path / "output"
+
+    b1 = build_store(manifest_path, output_root)
+    current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
+    assert current["build_id"] == b1.build_id
+    assert "previous_build_id" not in current
+
+    first_rollback = subprocess.run(
+        [sys.executable, "-m", "ingestion.lifecycle", "--output", str(output_root), "rollback"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert first_rollback.returncode != 0
+    assert "No previous build recorded in current.json." in (
+        first_rollback.stdout + first_rollback.stderr
+    )
+
+    source.write_text('<https://example.org/a> <https://example.org/p> "v2" .\n', encoding="utf-8")
+    b2 = build_store(manifest_path, output_root)
+    assert b2.build_id != b1.build_id
+
+    current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
+    assert current["build_id"] == b2.build_id
+    assert current["previous_build_id"] == b1.build_id
+
+    b2_reused = build_store(manifest_path, output_root)
+    assert b2_reused.reused is True
+    assert b2_reused.build_id == b2.build_id
+    current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
+    assert current["previous_build_id"] == b1.build_id
+
+    rollback_build(output_root)
+    current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
+    assert current["build_id"] == b1.build_id
+    assert current["previous_build_id"] == b2.build_id
+
+    cli_rollback = subprocess.run(
+        [sys.executable, "-m", "ingestion.lifecycle", "--output", str(output_root), "rollback"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cli_rollback.returncode == 0
+    current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
+    assert current["build_id"] == b2.build_id
+    assert current["previous_build_id"] == b1.build_id

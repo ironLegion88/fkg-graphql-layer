@@ -1,6 +1,8 @@
 """Tests for parser hardening and path security."""
 
 
+from pathlib import Path
+
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
@@ -68,7 +70,6 @@ def test_safe_parse_rdf_success(tmp_path):
 
 
 def test_safe_parse_rdf_xxe(tmp_path):
-    # PyOxigraph uses a safe parser. We expect it to not leak file contents.
     xxe = tmp_path / "xxe.rdf"
     xxe.write_text("""<?xml version="1.0"?>
     <!DOCTYPE rdf:RDF [
@@ -80,17 +81,17 @@ def test_safe_parse_rdf_xxe(tmp_path):
       </rdf:Description>
     </rdf:RDF>
     """)
-    
+
     store = Store()
-    # It might parse successfully but ignore external entity, or raise error.
-    # PyOxigraph usually fails to parse SYSTEM entities or ignores them.
-    try:
+    with pytest.raises(ParserSecurityError):
         safe_parse_rdf(xxe, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
-        # If it parsed, the value should NOT be the contents of /etc/passwd
-        for t in store:
-            assert "root:x" not in str(t.object)
-    except ParserSecurityError:
-        pass  # Expected if parser rejects SYSTEM entity
+    assert len(store) == 0
+
+    fixture_xxe = Path(__file__).parent / "fixtures" / "xxe_attack.rdf"
+    fixture_store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(fixture_xxe, RdfFormat.RDF_XML, fixture_store, NamedNode("urn:test"))
+    assert len(fixture_store) == 0
 
 
 def test_safe_parse_rdf_billion_laughs(tmp_path):
@@ -108,11 +109,29 @@ def test_safe_parse_rdf_billion_laughs(tmp_path):
       </rdf:Description>
     </rdf:RDF>
     """)
-    
+
     store = Store()
-    try:
+    with pytest.raises(ParserSecurityError):
         safe_parse_rdf(bl, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
-    except ParserSecurityError:
-        pass
-    except Exception as e:  # noqa: BLE001
-        pytest.fail(f"Should not crash, expected ParserSecurityError or safe handling. Got: {e}")
+    assert len(store) == 0
+
+
+def test_safe_parse_rdf_flat_entity_expansion_bomb(tmp_path):
+    chunk = "A" * 3500
+    refs = "&chunk;" * 350
+    flat_bomb = tmp_path / "flat_bomb.rdf"
+    flat_bomb.write_text(f"""<?xml version="1.0"?>
+    <!DOCTYPE rdf:RDF [
+      <!ENTITY chunk "{chunk}">
+    ]>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description rdf:about="http://example.org/test">
+        <rdf:value>{refs}</rdf:value>
+      </rdf:Description>
+    </rdf:RDF>
+    """)
+
+    store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(flat_bomb, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
+    assert len(store) == 0

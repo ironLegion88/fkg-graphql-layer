@@ -19,6 +19,7 @@ from tests.shared.graphql_fixtures import (
     CLASS_INFO,
     ERROR_RESPONSES,
     EXPANSION_PREVIEW,
+    GQ_115_ERROR_CODES,
     INFERRED_RELATIONSHIP,
     PROPERTY_INFO,
     PROVENANCE_RELATIONSHIP,
@@ -93,10 +94,11 @@ def test_services(tmp_path: Path, profile, wine_store):
     }
 
 
-def test_all_sixteen_error_codes_present_in_shared_fixtures() -> None:
-    """Verify all 16 GQ-115 error codes are present and canonical in ERROR_RESPONSES."""
+def test_all_error_codes_present_in_shared_fixtures() -> None:
+    """Verify all 18 error codes (16 GQ-115 + BUDGET_EXHAUSTED + INTERNAL_ERROR) match ERROR_RESPONSES."""
     enum_codes = {member.value for member in GraphQLErrorCode}
-    assert len(enum_codes) == 16
+    assert len(enum_codes) == 18
+    assert GQ_115_ERROR_CODES.issubset(enum_codes)
     assert set(ERROR_RESPONSES.keys()) == enum_codes
 
     for code, payload in ERROR_RESPONSES.items():

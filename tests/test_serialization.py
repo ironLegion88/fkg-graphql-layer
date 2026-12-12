@@ -28,18 +28,10 @@ def test_simple_ttl(fixtures_dir):
 
 
 def test_simple_jsonld(fixtures_dir):
-    # Depending on pyoxigraph JSON-LD support, check if it's there
-    # Currently PyOxigraph does not support JSON-LD out of the box in the `RdfFormat` enum,
-    # or if it does, let's just see. Actually `RdfFormat.JSON_LD` is defined in FORMAT_BY_NAME.
     f = fixtures_dir / "simple.jsonld"
     store = Store()
-    try:
-        count = safe_parse_rdf(f, RdfFormat.JSON_LD, store, NamedNode("urn:test"))
-        assert count > 0
-    except Exception:  # noqa: BLE001, S110
-        # If pyoxigraph on this platform does not support json_ld (requires a rust feature),
-        # we can skip. But we added it in FORMAT_BY_NAME, so we assume it does.
-        pass
+    count = safe_parse_rdf(f, RdfFormat.JSON_LD, store, NamedNode("urn:test"))
+    assert count == 2
 
 
 def test_simple_nt(fixtures_dir):
