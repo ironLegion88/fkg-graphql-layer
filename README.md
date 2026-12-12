@@ -11,14 +11,13 @@ The ontology is swappable. The repository ships the W3C Wine ontology as the def
 
 **In development. Not ready for use beyond local evaluation.**
 
-An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. The main open problems:
+An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. Remediation slice 1 fixed overview drill-down, stale-closure/race graph overwrites, the 500-node / 1,000-edge cap on deep links, restored sessions, and highlighted paths, fake consistency/reasoner UI fallbacks, path hop direction/provenance, and added a real-backend Wine browser test project. The main open problems:
 
-- Overview drill-down, multi-hop traversal and "Load more" do not work correctly.
-- The 500-node / 1,000-edge canvas limit can be bypassed by shared links and restored sessions.
-- The consistency panel and the "Why?" explanation panel show status that was never computed.
-- Builds with the OWL 2 DL reasoner (`hermit` profile) fail, and no consistency check runs on the profiles that do build.
+- Multi-hop traversal and "Load more" cursor pagination (`C3`) are not yet fixed.
+- Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Consistency and validation status now report `"unknown"` when not computed.
+- Builds with the OWL 2 DL reasoner (`hermit` profile) fail, and no consistency check runs on `none` or `rdfs-wine-parity`.
 - There is no authentication.
-- Browser tests run against a mocked API, so they do not test the backend.
+- Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project tests against a real Wine store and API.
 
 Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
 
@@ -130,20 +129,23 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 150 tests
+.\.venv\Scripts\python.exe -m pytest          # 154 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 142 unit tests (vitest)
+npm test                                      # 154 unit tests (vitest)
 npx eslint .
 npm run build
-npx playwright test                           # 32 browser tests
+npx playwright test --project=chromium        # 32 mocked browser tests
+npx playwright test --project=real-backend    # 11 real-backend Wine browser tests
+npx playwright test                           # 43 browser tests across both projects
 ```
 
 What the tests do and do not cover:
 
-- The browser tests replace the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). They do not start or call the backend.
-- The frontend unit tests render components to static markup. They do not click, type or run effects.
+- The `chromium` browser project (`32` tests) replaces the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). It does not start or call the backend.
+- The `real-backend` browser project (`11` tests under `frontend/e2e/real-backend/`) builds the Wine ontology into an OS temp directory and runs the real FastAPI + Vite servers without mocking API responses.
+- The frontend unit tests render components to static markup. They do not click, type or run effects (except pure state/session/helper unit tests).
 - CI (`.github/workflows/ci.yml`) runs ruff, pytest, the unit tests and the build. It does not run ESLint or the browser tests.
 
 ## Layout

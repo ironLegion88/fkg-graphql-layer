@@ -1,5 +1,5 @@
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   CircleAlert,
   Crosshair,
@@ -44,7 +44,6 @@ import { GraphSummary } from './accessibility/GraphSummary'
 import { ReducedMotionProvider, ReducedMotionToggle } from './accessibility/ReducedMotion'
 import {
   type GraphEntity,
-  type GraphExpansion,
   type GraphRelationship,
   type GraphPath,
   type ExpansionRequest,
@@ -65,19 +64,12 @@ import CytoscapeGraph, { type GraphRendererHandle } from './graph/CytoscapeGraph
 import { ExpansionPreviewDialog } from './graph/ExpansionPreviewDialog'
 import {
   DEFAULT_VISIBLE_LIMITS,
-  addStandaloneEntity,
-  emptyGraph,
+  graphWorkspaceReducer,
+  initialGraphWorkspaceState,
   mergeExpansion as mergeGraphExpansion,
   relationshipsForEntity,
-  initialUndoRedoStack,
-  pushUndoExpansion,
-  applyUndo,
-  applyRedo,
-  removeNode,
-  collapseNodeExpansion,
   type ExpansionRecord,
-  type ExplorerGraph,
-  type UndoRedoStack,
+  type GraphWorkspaceAction,
 } from './graph/state'
 import { AppShell } from './shell/AppShell'
 import { SearchPanel } from './navigation/SearchPanel'
@@ -89,15 +81,37 @@ import { LanguageSelector } from './navigation/LanguageSelector'
 
 type NavTab = 'search' | 'classes' | 'properties' | 'paths' | 'compare'
 
+function isAbortError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return true
+  if (err instanceof Error && err.name === 'AbortError') return true
+  return false
+}
+
 function App() {
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [graph, setGraph] = useState<ExplorerGraph>(emptyGraph)
-  const [undoRedoStack, setUndoRedoStack] = useState<UndoRedoStack>(initialUndoRedoStack)
-  const [nextCursorByEntity, setNextCursorByEntity] = useState<Record<string, string | null>>({})
+  const [workspace, dispatch] = useReducer(
+    (state: typeof initialGraphWorkspaceState, action: GraphWorkspaceAction) =>
+      graphWorkspaceReducer(state, action),
+    initialGraphWorkspaceState,
+  )
+  const {
+    graph,
+    selectedId,
+    selectedRelationship,
+    undoRedoStack,
+    nextCursorByEntity,
+    pinnedNodeIds,
+    notice,
+    drillDownBreadcrumb,
+    selectedClusterIri,
+  } = workspace
+  const workspaceRef = useRef(workspace)
+  useEffect(() => {
+    workspaceRef.current = workspace
+  })
+
   const [direction, setDirection] = useState<TraversalDirection>('BOTH')
   const [selectedRelations, setSelectedRelations] = useState<string[]>([])
   const [includeInferred, setIncludeInferred] = useState(true)
-  const [notice, setNotice] = useState<string | null>(null)
   const [activeNavTab, setActiveNavTab] = useState<NavTab>('search')
   const [currentLanguage, setCurrentLanguage] = useState('en')
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false)
@@ -105,7 +119,6 @@ function App() {
   const [isExplanationOpen, setIsExplanationOpen] = useState(false)
   const [explanationHandle, setExplanationHandle] = useState<string | null>(null)
   const [explanationRelationship, setExplanationRelationship] = useState<GraphRelationship | null>(null)
-  const [selectedRelationship, setSelectedRelationship] = useState<GraphRelationship | null>(null)
   const [isPreviewDialogOpen, setIsPreviewDialogOpen] = useState(false)
   const [expansionPreview, setExpansionPreview] = useState<ExpansionPreview | null>(null)
   const [isPreviewLoading, setIsPreviewLoading] = useState(false)
@@ -119,15 +132,13 @@ function App() {
     visitedCount: number
   } | null>(null)
   const multiHopAbortController = useRef<AbortController | null>(null)
+  const expansionSeqRef = useRef(0)
+  const expandAbortRef = useRef<AbortController | null>(null)
+  const drillDownAbortRef = useRef<AbortController | null>(null)
+  const [activeExpansionId, setActiveExpansionId] = useState<number | null>(null)
+  const isExpanding = activeExpansionId !== null
   const [layoutName, setLayoutName] = useState<string>('breadthfirst')
-  const [pinnedNodeIds, setPinnedNodeIds] = useState<string[]>([])
   const webglSupported = useMemo(() => isWebGL2Supported(), [])
-  const [drillDownBreadcrumb, setDrillDownBreadcrumb] = useState<{
-    classIri: string
-    label: string
-    instanceCount: number
-  } | null>(null)
-  const [selectedClusterIri, setSelectedClusterIri] = useState<string | null>(null)
 
   // On mobile (<768px), textual VisibleGraphTable is the primary accessible view (AX-007)
   const [centerViewMode, setCenterViewMode] = useState<'canvas' | 'overview' | 'table'>(() => {
@@ -195,14 +206,20 @@ function App() {
   useEffect(() => {
     if (centerViewMode === 'overview' && !webglSupported) {
       setCenterViewMode('canvas')
-      setNotice('GPU acceleration unavailable. Showing table and detail views.')
+      dispatch({
+        type: 'SET_NOTICE',
+        notice: 'GPU acceleration unavailable. Showing table and detail views.',
+      })
     }
   }, [centerViewMode, webglSupported])
 
   // Graceful fallback on overview fetch error
   useEffect(() => {
     if (overviewError && centerViewMode === 'overview') {
-      setNotice('Failed to load ontology overview data. Switched to table view.')
+      dispatch({
+        type: 'SET_NOTICE',
+        notice: 'Failed to load ontology overview data. Switched to table view.',
+      })
       setCenterViewMode('table')
     }
   }, [overviewError, centerViewMode])
@@ -229,25 +246,18 @@ function App() {
           description: null,
         }
       }
-      setGraph({ entities: initialEntities, relationships: {} })
-
-      const sel = deepLink.selected && initialEntities[deepLink.selected]
-        ? deepLink.selected
-        : deepLink.entities[0]
-      setSelectedId(sel)
-      setNotice(`Loaded ${deepLink.entities.length} entities from shared link.`)
+      dispatch({
+        type: 'RESTORE_DEEP_LINK',
+        entities: initialEntities,
+        preferredSelectedId: deepLink.selected ?? null,
+      })
       return
     }
 
     // Otherwise, auto-restore active session from browser storage if present (SE-002)
     const saved = loadFromLocalStorage()
     if (saved && Object.keys(saved.entities).length > 0) {
-      setGraph({
-        entities: saved.entities,
-        relationships: saved.relationships,
-      })
-      setSelectedId(saved.selected_id)
-      setPinnedNodeIds(saved.pinned_nodes || [])
+      dispatch({ type: 'RESTORE_SESSION', session: saved, source: 'auto' })
       if (saved.layout_name) setLayoutName(saved.layout_name)
       if (saved.direction) setDirection(saved.direction)
       if (saved.include_inferred !== undefined) setIncludeInferred(saved.include_inferred)
@@ -260,7 +270,6 @@ function App() {
           rendererRef.current.setCamera(saved.camera)
         }
       }, 150)
-      setNotice(`Restored active session (${Object.keys(saved.entities).length} nodes).`)
     }
   }, [])
 
@@ -372,10 +381,6 @@ function App() {
     }, {} as Record<string, string>)
   }, [profile])
 
-  const relationshipsMutation = useMutation({
-    mutationFn: (request: ExpansionRequest) => expandGraph(request),
-  })
-
   const selectedEntity = selectedId ? graph.entities[selectedId] : undefined
   const nodeCount = Object.keys(graph.entities).length
   const edgeCount = Object.keys(graph.relationships).length
@@ -386,25 +391,33 @@ function App() {
     ? relationshipsForEntity(graph, selectedEntity.id)
     : []
 
-  function applyExpansion(expansion: GraphExpansion) {
-    const result = mergeGraphExpansion(graph, expansion, DEFAULT_VISIBLE_LIMITS)
-    startTransition(() => {
-      setGraph(result.graph)
-      if (
-        result.record.addedNodeIds.length > 0 ||
-        result.record.addedRelationshipIds.length > 0
-      ) {
-        setUndoRedoStack((current) => pushUndoExpansion(current, result.record))
-      }
-      setNextCursorByEntity((current) => ({
-        ...current,
-        [expansion.center.id]: result.limitReached
-          ? null
-          : expansion.page_info.next_cursor,
-      }))
-    })
-    return result
-  }
+  const abortActiveRequests = useCallback(() => {
+    if (expandAbortRef.current) {
+      expandAbortRef.current.abort()
+      expandAbortRef.current = null
+    }
+    if (drillDownAbortRef.current) {
+      drillDownAbortRef.current.abort()
+      drillDownAbortRef.current = null
+    }
+    if (multiHopAbortController.current) {
+      multiHopAbortController.current.abort()
+      multiHopAbortController.current = null
+    }
+  }, [])
+
+  const nextRequestId = useCallback(() => {
+    expansionSeqRef.current =
+      Math.max(expansionSeqRef.current, workspaceRef.current.latestRequestId) + 1
+    return expansionSeqRef.current
+  }, [])
+
+  const invalidateInFlightRequests = useCallback(() => {
+    abortActiveRequests()
+    nextRequestId()
+    setActiveExpansionId(null)
+    setIsPreviewLoading(false)
+  }, [abortActiveRequests, nextRequestId])
 
   function expansionRequest(id: string, cursor: string | null): ExpansionRequest {
     return {
@@ -416,29 +429,33 @@ function App() {
     }
   }
 
-  function updateNotice(expansion: GraphExpansion, limitReached: boolean) {
-    if (limitReached) {
-      setNotice(
-        `Visible graph limit reached (${DEFAULT_VISIBLE_LIMITS.maxNodes} nodes / ${DEFAULT_VISIBLE_LIMITS.maxEdges} edges). Undo or reset before expanding further.`,
-      )
-    } else if (expansion.page_info.truncated) {
-      setNotice('More relationships are available for this entity.')
-    }
-  }
-
   async function inspectEntity(entity: GraphEntity) {
-    setNotice(null)
-    setSelectedRelationship(null)
-    setSelectedId(entity.id)
-    setGraph((current) => addStandaloneEntity(current, entity))
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    expandAbortRef.current = controller
+    setActiveExpansionId(reqId)
+    dispatch({ type: 'BEGIN_INSPECT_ENTITY', entity, requestId: reqId })
     try {
-      const expansion = await relationshipsMutation.mutateAsync(
+      const expansion = await expandGraph(
         expansionRequest(entity.id, null),
+        controller.signal,
       )
-      const result = applyExpansion(expansion)
-      updateNotice(expansion, result.limitReached)
-    } catch {
-      setNotice('The graph service could not load relationships for this entity.')
+      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId })
+    } catch (err) {
+      if (isAbortError(err)) return
+      dispatch({
+        type: 'EXPANSION_FAILED',
+        requestId: reqId,
+        message: 'The graph service could not load relationships for this entity.',
+      })
+    } finally {
+      if (expandAbortRef.current === controller) {
+        expandAbortRef.current = null
+      }
+      if (reqId === expansionSeqRef.current) {
+        setActiveExpansionId(null)
+      }
     }
   }
 
@@ -449,21 +466,38 @@ function App() {
     relations: string[] = selectedRelations,
     inferred: boolean = includeInferred,
   ) {
-    setNotice(null)
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    expandAbortRef.current = controller
+    setActiveExpansionId(reqId)
+    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
     try {
-      const expansion = await relationshipsMutation.mutateAsync({
-        id,
-        cursor,
-        direction: dir,
-        relations: relations.length > 0 ? relations : undefined,
-        includeInferred: inferred,
+      const expansion = await expandGraph(
+        {
+          id,
+          cursor,
+          direction: dir,
+          relations: relations.length > 0 ? relations : undefined,
+          includeInferred: inferred,
+        },
+        controller.signal,
+      )
+      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId })
+    } catch (err) {
+      if (isAbortError(err)) return
+      dispatch({
+        type: 'EXPANSION_FAILED',
+        requestId: reqId,
+        message: 'The graph service could not load relationships for this entity.',
       })
-      const result = applyExpansion(expansion)
-      updateNotice(expansion, result.limitReached)
-      return result
-    } catch {
-      setNotice('The graph service could not load relationships for this entity.')
-      return null
+    } finally {
+      if (expandAbortRef.current === controller) {
+        expandAbortRef.current = null
+      }
+      if (reqId === expansionSeqRef.current) {
+        setActiveExpansionId(null)
+      }
     }
   }
 
@@ -471,20 +505,29 @@ function App() {
     if (!selectedEntity) {
       return
     }
-    setNotice(null)
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    expandAbortRef.current = controller
+    const targetEntity = selectedEntity
+    const targetCursor = nextCursorByEntity[targetEntity.id] ?? null
+    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
     setIsPreviewLoading(true)
-    setPreviewTargetEntity(selectedEntity)
+    setPreviewTargetEntity(targetEntity)
 
     try {
-      const preview = await getExpansionPreview(selectedEntity.id)
+      const preview = await getExpansionPreview(targetEntity.id, controller.signal)
+      if (controller.signal.aborted || reqId !== expansionSeqRef.current) {
+        return
+      }
       setExpansionPreview(preview)
       setIsPreviewLoading(false)
 
       // GE-003, GQ-108: If total count is small (< 10) and preview not explicitly forced, auto-expand
       if (preview.total_count < 10 && !forcePreview) {
         await performExpansion(
-          selectedEntity.id,
-          nextCursorByEntity[selectedEntity.id] ?? null,
+          targetEntity.id,
+          targetCursor,
           direction,
           selectedRelations,
           includeInferred,
@@ -495,18 +538,30 @@ function App() {
         // High-degree node or forced preview: show preview dialog
         setIsPreviewDialogOpen(true)
       }
-    } catch {
+    } catch (err) {
       setIsPreviewLoading(false)
+      if (isAbortError(err) || reqId !== expansionSeqRef.current) {
+        setPreviewTargetEntity(null)
+        setExpansionPreview(null)
+        return
+      }
       // Fallback to direct expansion if preview query encounters an error
       await performExpansion(
-        selectedEntity.id,
-        nextCursorByEntity[selectedEntity.id] ?? null,
+        targetEntity.id,
+        targetCursor,
         direction,
         selectedRelations,
         includeInferred,
       )
       setPreviewTargetEntity(null)
       setExpansionPreview(null)
+    } finally {
+      if (expandAbortRef.current === controller) {
+        expandAbortRef.current = null
+      }
+      if (reqId === expansionSeqRef.current) {
+        setIsPreviewLoading(false)
+      }
     }
   }
 
@@ -533,13 +588,10 @@ function App() {
   }
 
   function cancelMultiHop() {
-    if (multiHopAbortController.current) {
-      multiHopAbortController.current.abort()
-      multiHopAbortController.current = null
-    }
+    invalidateInFlightRequests()
     setIsMultiHopExpanding(false)
     setMultiHopProgress(null)
-    setNotice('Multi-hop traversal cancelled by user.')
+    dispatch({ type: 'SET_NOTICE', notice: 'Multi-hop traversal cancelled by user.' })
   }
 
   async function executeMultiHopExpansion(rootEntity: GraphEntity, depth: number) {
@@ -548,22 +600,25 @@ function App() {
       return
     }
 
+    abortActiveRequests()
+    const reqId = nextRequestId()
     const controller = new AbortController()
     multiHopAbortController.current = controller
+    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
     setIsMultiHopExpanding(true)
-    setNotice(null)
 
-    let currentGraph = graph
+    let currentGraph = workspaceRef.current.graph
     const visited = new Set<string>([rootEntity.id])
     let frontier = [rootEntity.id]
     const allAddedNodeIds: string[] = []
     const allAddedRelationshipIds: string[] = []
     const allAddedEntities: Record<string, GraphEntity> = {}
     const allAddedRelationships: Record<string, GraphRelationship> = {}
+    let limitReached = false
 
     try {
       for (let hop = 1; hop <= depth; hop++) {
-        if (controller.signal.aborted) break
+        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
         if (frontier.length === 0) break
 
         setMultiHopProgress({
@@ -575,27 +630,28 @@ function App() {
         const nextFrontier: string[] = []
 
         for (const nodeId of frontier) {
-          if (controller.signal.aborted) break
+          if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
 
           // AC-105: Hard visible limits check before expanding
           if (
             Object.keys(currentGraph.entities).length >= DEFAULT_VISIBLE_LIMITS.maxNodes ||
             Object.keys(currentGraph.relationships).length >= DEFAULT_VISIBLE_LIMITS.maxEdges
           ) {
-            setNotice(
-              `Visible graph limit reached (${DEFAULT_VISIBLE_LIMITS.maxNodes} nodes / ${DEFAULT_VISIBLE_LIMITS.maxEdges} edges). Multi-hop stopped.`,
-            )
+            limitReached = true
             break
           }
 
-          const expansion = await expandGraph({
-            id: nodeId,
-            direction,
-            relations: selectedRelations.length > 0 ? selectedRelations : undefined,
-            includeInferred,
-          })
+          const expansion = await expandGraph(
+            {
+              id: nodeId,
+              direction,
+              relations: selectedRelations.length > 0 ? selectedRelations : undefined,
+              includeInferred,
+            },
+            controller.signal,
+          )
 
-          if (controller.signal.aborted) break
+          if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
 
           const result = mergeGraphExpansion(currentGraph, expansion, DEFAULT_VISIBLE_LIMITS)
           currentGraph = result.graph
@@ -616,23 +672,24 @@ function App() {
             }
           }
 
-          setGraph(currentGraph)
+          dispatch({
+            type: 'APPLY_EXPANSION',
+            expansion,
+            requestId: reqId,
+            pushHistory: false,
+          })
 
           if (result.limitReached) {
-            setNotice(
-              `Visible graph limit reached (${DEFAULT_VISIBLE_LIMITS.maxNodes} nodes / ${DEFAULT_VISIBLE_LIMITS.maxEdges} edges). Multi-hop traversal truncated.`,
-            )
+            limitReached = true
             break
           }
         }
 
+        if (limitReached) break
         frontier = nextFrontier
       }
 
-      if (
-        !controller.signal.aborted &&
-        (allAddedNodeIds.length > 0 || allAddedRelationshipIds.length > 0)
-      ) {
+      if (!controller.signal.aborted && reqId === expansionSeqRef.current) {
         const consolidatedRecord: ExpansionRecord = {
           centerId: rootEntity.id,
           addedNodeIds: Array.from(new Set(allAddedNodeIds)),
@@ -640,82 +697,105 @@ function App() {
           addedEntities: allAddedEntities,
           addedRelationships: allAddedRelationships,
         }
-        setUndoRedoStack((current) => pushUndoExpansion(current, consolidatedRecord))
+        dispatch({
+          type: 'COMMIT_MULTI_HOP_RECORD',
+          requestId: reqId,
+          record: consolidatedRecord,
+          limitReached,
+        })
       }
-    } catch {
-      if (!controller.signal.aborted) {
-        setNotice('Multi-hop traversal encountered an error.')
+    } catch (err) {
+      if (!isAbortError(err) && !controller.signal.aborted) {
+        dispatch({
+          type: 'EXPANSION_FAILED',
+          requestId: reqId,
+          message: 'Multi-hop traversal encountered an error.',
+        })
       }
     } finally {
-      setIsMultiHopExpanding(false)
-      setMultiHopProgress(null)
-      multiHopAbortController.current = null
+      if (multiHopAbortController.current === controller) {
+        multiHopAbortController.current = null
+        setIsMultiHopExpanding(false)
+        setMultiHopProgress(null)
+      }
     }
   }
 
-  function resetGraph() {
-    setGraph(emptyGraph)
-    setSelectedId(null)
-    setSelectedRelationship(null)
-    setUndoRedoStack(initialUndoRedoStack)
-    setPinnedNodeIds([])
-    setNextCursorByEntity({})
-    setNotice(null)
-  }
+  const resetGraph = useCallback(() => {
+    invalidateInFlightRequests()
+    dispatch({ type: 'RESET_GRAPH' })
+  }, [invalidateInFlightRequests])
 
-  const handleRestoreSession = useCallback((session: ExplorerSession) => {
-    setGraph({
-      entities: session.entities,
-      relationships: session.relationships,
-    })
-    setSelectedId(session.selected_id)
-    setPinnedNodeIds(session.pinned_nodes || [])
-    if (session.layout_name) setLayoutName(session.layout_name)
-    if (session.direction) setDirection(session.direction)
-    if (session.include_inferred !== undefined) setIncludeInferred(session.include_inferred)
+  const handleRestoreSession = useCallback(
+    (session: ExplorerSession) => {
+      invalidateInFlightRequests()
+      dispatch({ type: 'RESTORE_SESSION', session, source: 'manual' })
+      if (session.layout_name) setLayoutName(session.layout_name)
+      if (session.direction) setDirection(session.direction)
+      if (session.include_inferred !== undefined) setIncludeInferred(session.include_inferred)
 
-    window.setTimeout(() => {
-      if (session.node_positions && rendererRef.current?.setNodePositions) {
-        rendererRef.current.setNodePositions(session.node_positions)
-      }
-      if (session.camera && rendererRef.current?.setCamera) {
-        rendererRef.current.setCamera(session.camera)
-      }
-    }, 100)
-
-    setNotice(`Restored session "${session.name || 'Untitled'}" (${Object.keys(session.entities).length} entities).`)
-  }, [])
+      window.setTimeout(() => {
+        if (session.node_positions && rendererRef.current?.setNodePositions) {
+          rendererRef.current.setNodePositions(session.node_positions)
+        }
+        if (session.camera && rendererRef.current?.setCamera) {
+          rendererRef.current.setCamera(session.camera)
+        }
+      }, 100)
+    },
+    [invalidateInFlightRequests],
+  )
 
   const handleClearSession = useCallback(() => {
-    resetGraph()
+    invalidateInFlightRequests()
+    dispatch({
+      type: 'RESET_GRAPH',
+      notice: 'Graph and active session cleared.',
+      clearBreadcrumb: true,
+    })
     clearLocalStorage()
     updateBrowserUrl({})
-    setDrillDownBreadcrumb(null)
-    setNotice('Graph and active session cleared.')
-  }, [])
+  }, [invalidateInFlightRequests])
 
   const handleDrillDownToClass = async (classIri: string) => {
-    try {
-      const cluster = overviewData?.clusters.find((c) => c.class_iri === classIri)
-      const classLabel =
-        cluster?.label ||
-        (classIri.includes('#') ? classIri.split('#')[1] : classIri.split('/').pop() || classIri)
-      setDrillDownBreadcrumb({
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    drillDownAbortRef.current = controller
+
+    const cluster = overviewData?.clusters.find((c) => c.class_iri === classIri)
+    const classLabel =
+      cluster?.label ||
+      (classIri.includes('#') ? classIri.split('#')[1] : classIri.split('/').pop() || classIri)
+    dispatch({
+      type: 'BEGIN_DRILL_DOWN',
+      requestId: reqId,
+      breadcrumb: {
         classIri,
         label: classLabel,
         instanceCount: cluster?.instance_count || 0,
-      })
+      },
+    })
 
+    try {
       // Fetch bounded instances for the class (RC-005)
-      const instances = await fetchClassInstances(classIri, 50)
+      const instances = await fetchClassInstances(classIri, 50, controller.signal)
+      if (controller.signal.aborted || reqId !== expansionSeqRef.current) {
+        return
+      }
+
       if (instances && instances.length > 0) {
         const newEntities: Record<string, GraphEntity> = {}
         for (const inst of instances) {
           newEntities[inst.id] = inst
         }
-        setGraph({ entities: newEntities, relationships: {} })
-        setSelectedId(instances[0].id)
-        setSelectedRelationship(null)
+        dispatch({
+          type: 'DRILL_DOWN_REPLACE',
+          entities: newEntities,
+          selectedId: instances[0].id,
+          requestId: reqId,
+        })
+        setCenterViewMode('canvas')
         void inspectEntity(instances[0])
       } else {
         const classEntity: GraphEntity = {
@@ -725,16 +805,27 @@ function App() {
           description: null,
           kind: 'Class',
         }
-        setGraph({ entities: { [classIri]: classEntity }, relationships: {} })
-        setSelectedId(classIri)
-        setSelectedRelationship(null)
+        dispatch({
+          type: 'DRILL_DOWN_REPLACE',
+          entities: { [classIri]: classEntity },
+          selectedId: classIri,
+          requestId: reqId,
+        })
+        setCenterViewMode('canvas')
         void inspectEntity(classEntity)
       }
-
-      setCenterViewMode('canvas')
     } catch (err) {
+      if (isAbortError(err)) return
       console.error('Failed to drill down to class instances:', err)
-      setNotice(`Failed to load instances for class ${classIri}`)
+      dispatch({
+        type: 'EXPANSION_FAILED',
+        requestId: reqId,
+        message: `Failed to load instances for class ${classIri}`,
+      })
+    } finally {
+      if (drillDownAbortRef.current === controller) {
+        drillDownAbortRef.current = null
+      }
     }
   }
 
@@ -750,73 +841,29 @@ function App() {
 
   function togglePinSelectedNode() {
     if (!selectedId) return
-    const isPinned = pinnedNodeIds.includes(selectedId)
-    setPinnedNodeIds((prev) =>
-      isPinned ? prev.filter((id) => id !== selectedId) : [...prev, selectedId],
-    )
-    const label = selectedEntity?.label || selectedId
-    setNotice(isPinned ? `Unpinned "${label}".` : `Pinned "${label}" position in place.`)
+    dispatch({ type: 'TOGGLE_PIN_NODE', nodeId: selectedId })
   }
 
   const handleUndo = useCallback(() => {
-    const { graph: newGraph, stack: newStack, undoneRecord } = applyUndo(graph, undoRedoStack)
-    if (!undoneRecord) {
-      return
-    }
-    setGraph(newGraph)
-    setUndoRedoStack(newStack)
-    setNextCursorByEntity((current) => {
-      const next = { ...current }
-      delete next[undoneRecord.centerId]
-      return next
-    })
-    if (selectedId && !newGraph.entities[selectedId]) {
-      setSelectedId(null)
-    }
-    setNotice(null)
-  }, [graph, undoRedoStack, selectedId])
+    invalidateInFlightRequests()
+    dispatch({ type: 'UNDO' })
+  }, [invalidateInFlightRequests])
 
   const handleRedo = useCallback(() => {
-    const { graph: newGraph, stack: newStack, redoneRecord } = applyRedo(
-      graph,
-      undoRedoStack,
-      DEFAULT_VISIBLE_LIMITS,
-    )
-    if (!redoneRecord) {
-      return
-    }
-    setGraph(newGraph)
-    setUndoRedoStack(newStack)
-    setNotice(null)
-  }, [graph, undoRedoStack])
+    invalidateInFlightRequests()
+    dispatch({ type: 'REDO' })
+  }, [invalidateInFlightRequests])
 
   function handleCollapseSelectedExpansion() {
     if (!selectedId) return
-    const { graph: newGraph, stack: newStack, collapsedRecord } = collapseNodeExpansion(
-      graph,
-      selectedId,
-      undoRedoStack,
-    )
-    if (collapsedRecord) {
-      setGraph(newGraph)
-      setUndoRedoStack(newStack)
-      if (!newGraph.entities[selectedId]) {
-        setSelectedId(null)
-      }
-      setNotice('Collapsed expansion involving selected node.')
-    } else {
-      setNotice('No expansions found to collapse for the selected node.')
-    }
+    invalidateInFlightRequests()
+    dispatch({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: selectedId })
   }
 
   function handleRemoveSelectedNode() {
     if (!selectedId) return
-    const label = selectedEntity?.label || selectedId
-    const newGraph = removeNode(graph, selectedId)
-    setGraph(newGraph)
-    setSelectedId(null)
-    setSelectedRelationship(null)
-    setNotice(`Removed "${label}" and connected edges from canvas.`)
+    invalidateInFlightRequests()
+    dispatch({ type: 'REMOVE_NODE', nodeId: selectedId })
   }
 
   // Keyboard shortcut listener for Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z / Ctrl+Y)
@@ -844,7 +891,7 @@ function App() {
   }, [handleRedo, handleUndo])
 
   function toggleRelation(relation: string) {
-    setNextCursorByEntity({})
+    dispatch({ type: 'CLEAR_CURSORS' })
     setSelectedRelations((current) =>
       current.includes(relation)
         ? current.filter((value) => value !== relation)
@@ -853,45 +900,19 @@ function App() {
   }
 
   function changeDirection(value: TraversalDirection) {
-    setNextCursorByEntity({})
+    dispatch({ type: 'CLEAR_CURSORS' })
     setDirection(value)
   }
 
   function changeInferenceFilter(value: boolean) {
-    setNextCursorByEntity({})
+    dispatch({ type: 'CLEAR_CURSORS' })
     setIncludeInferred(value)
   }
 
   function handleHighlightPath(path: GraphPath) {
-    const newEntities = { ...graph.entities }
-    const newRelationships = { ...graph.relationships }
-    for (const e of path.entities) {
-      newEntities[e.id] = e
-    }
-    for (let i = 0; i < path.relations.length; i++) {
-      const source = path.entities[i]
-      const target = path.entities[i + 1]
-      const relation = path.relations[i]
-      const relKey = `${source.id}|${relation}|${target.id}`
-      if (!newRelationships[relKey]) {
-        newRelationships[relKey] = {
-          source,
-          target,
-          relation,
-          predicate_iri: null,
-          predicate_label: relation,
-          is_inferred: false,
-          source_graph: null,
-          explanation_handle: null,
-        }
-      }
-    }
-    setGraph({ entities: newEntities, relationships: newRelationships })
-    if (path.entities.length > 0) {
-      setSelectedId(path.entities[0].id)
-    }
+    invalidateInFlightRequests()
+    dispatch({ type: 'HIGHLIGHT_PATH', path })
     setCenterViewMode('canvas')
-    setNotice(`Highlighted path with ${path.entities.length} nodes and ${path.relations.length} hops.`)
     setTimeout(() => {
       rendererRef.current?.fit()
     }, 100)
@@ -900,7 +921,10 @@ function App() {
   function handlePinForComparison(entity: GraphEntity) {
     if (!pinnedForComparison.some((p) => p.id === entity.id)) {
       setPinnedForComparison((prev) => [...prev, entity])
-      setNotice(`Pinned "${entity.label || entity.id}" for comparison.`)
+      dispatch({
+        type: 'SET_NOTICE',
+        notice: `Pinned "${entity.label || entity.id}" for comparison.`,
+      })
     }
   }
 
@@ -1442,24 +1466,19 @@ function App() {
           selectedRelationship={selectedRelationship}
           profile={profile}
           onSelectEntity={(id) => {
-            setSelectedId(id)
-            setSelectedRelationship(null)
+            dispatch({ type: 'SELECT_EXISTING_ENTITY', id })
           }}
           onSelectRelationship={(rel) => {
-            setSelectedRelationship(rel)
-            setSelectedId(rel.source.id)
+            dispatch({ type: 'SELECT_RELATIONSHIP', relationship: rel })
           }}
           onExpandEntity={(entity) => void inspectEntity(entity)}
           onRemoveEntity={(id) => {
-            setGraph((current) => removeNode(current, id))
+            invalidateInFlightRequests()
+            dispatch({ type: 'REMOVE_NODE', nodeId: id })
           }}
           onRemoveRelationship={(rel) => {
-            const key = `${rel.source.id}|${rel.relation}|${rel.target.id}`
-            setGraph((current) => {
-              const nextRelationships = { ...current.relationships }
-              delete nextRelationships[key]
-              return { ...current, relationships: nextRelationships }
-            })
+            invalidateInFlightRequests()
+            dispatch({ type: 'REMOVE_RELATIONSHIP', relationship: rel })
           }}
         />
       ) : centerViewMode === 'overview' ? (
@@ -1469,7 +1488,7 @@ function App() {
             selectedClusterIri={selectedClusterIri}
             categoryColors={categoryColors}
             onSelectCluster={(classIri) => {
-              setSelectedClusterIri(classIri || null)
+              dispatch({ type: 'SELECT_CLUSTER', classIri: classIri || null })
               if (classIri) {
                 const cl = overviewData.clusters.find((c) => c.class_iri === classIri)
                 if (cl) {
@@ -1489,7 +1508,10 @@ function App() {
             }}
             onFallbackRequested={() => {
               setCenterViewMode('table')
-              setNotice('GPU acceleration unavailable or initialization failed. Switched to table view.')
+              dispatch({
+                type: 'SET_NOTICE',
+                notice: 'GPU acceleration unavailable or initialization failed. Switched to table view.',
+              })
             }}
           />
         ) : isOverviewLoading ? (
@@ -1531,7 +1553,7 @@ function App() {
               <button
                 type="button"
                 className="clear-breadcrumb-btn"
-                onClick={() => setDrillDownBreadcrumb(null)}
+                onClick={() => dispatch({ type: 'CLEAR_BREADCRUMB' })}
                 title="Clear drill-down context"
                 aria-label="Clear drill-down context"
               >
@@ -1557,7 +1579,7 @@ function App() {
               categoryColors={categoryColors}
               layoutName={layoutName}
               pinnedNodeIds={pinnedNodeIds}
-              onSelectEntity={setSelectedId}
+              onSelectEntity={(id) => dispatch({ type: 'SELECT_EXISTING_ENTITY', id })}
             />
           </div>
 
@@ -1727,10 +1749,10 @@ function App() {
               void expandSelected(false)
             }
           }}
-          disabled={relationshipsMutation.isPending || isPreviewLoading || isMultiHopExpanding}
+          disabled={isExpanding || isPreviewLoading || isMultiHopExpanding}
           style={{ flex: 1 }}
         >
-          {relationshipsMutation.isPending || isPreviewLoading || isMultiHopExpanding ? (
+          {isExpanding || isPreviewLoading || isMultiHopExpanding ? (
             <LoaderCircle size={17} className="spin" />
           ) : (
             <Network size={17} />
@@ -1745,7 +1767,7 @@ function App() {
           type="button"
           className="secondary-btn"
           onClick={() => void expandSelected(true)}
-          disabled={relationshipsMutation.isPending || isPreviewLoading || isMultiHopExpanding}
+          disabled={isExpanding || isPreviewLoading || isMultiHopExpanding}
           title="Preview and select predicate groups before expanding"
           style={{
             padding: '0.6rem 0.8rem',
@@ -1805,14 +1827,19 @@ function App() {
                           color: '#287b73',
                           textDecoration: 'underline',
                         }}
-                        onClick={() => setSelectedRelationship(relationship)}
+                        onClick={() => dispatch({ type: 'SELECT_RELATIONSHIP', relationship })}
                         title="Inspect fact provenance in Provenance panel"
                       >
                         {relationship.relation}
                       </button>
                     </td>
                     <td>
-                      <button type="button" onClick={() => setSelectedId(neighbor.id)}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          dispatch({ type: 'SELECT_EXISTING_ENTITY', id: neighbor.id })
+                        }
+                      >
                         {neighbor.label}
                       </button>
                     </td>
@@ -1839,7 +1866,7 @@ function App() {
       reasonerName={profile?.reasoning_profile}
       onNavigate={(iri) => {
         if (graph.entities[iri]) {
-          setSelectedId(iri)
+          dispatch({ type: 'SELECT_EXISTING_ENTITY', id: iri })
         } else {
           const newEntity: GraphEntity = {
             __typename: 'OntologyEntity',
@@ -1935,7 +1962,7 @@ function App() {
         onNavigate={(iri) => {
           setIsExplanationOpen(false)
           if (graph.entities[iri]) {
-            setSelectedId(iri)
+            dispatch({ type: 'SELECT_EXISTING_ENTITY', id: iri })
           } else {
             const newEntity: GraphEntity = {
               __typename: 'OntologyEntity',

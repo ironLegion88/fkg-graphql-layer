@@ -216,6 +216,31 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('Contradiction in disjoint classes')
   })
 
+  it('ConsistencyPanel reports unknown without inventing HermiT or Passed when unverified', () => {
+    const unknownStatus: BuildStatus = {
+      build_id: 'bld_unknown_1',
+      status: 'unknown',
+      consistency: 'unknown',
+      triple_count: 3648,
+      inferred_count: 791,
+      semantic_profile: 'fkg-wine',
+      reasoner_status: null,
+      reasoner_name: null,
+      validation_summary: null,
+      unsatisfiable_classes: [],
+      unsupported_constructs: [],
+      findings: [],
+    }
+
+    const html = renderToString(<ConsistencyPanel buildStatus={unknownStatus} />)
+    expect(html).toContain('unknown')
+    expect(html.toLowerCase()).not.toContain('hermit')
+    expect(html).not.toContain('Passed')
+    expect(html).not.toContain('completed')
+    expect(html).not.toContain('All classes are satisfiable')
+    expect(html).not.toContain('All OWL 2 constructs in profile are supported')
+  })
+
   // 6. Provenance Panel Tests (AC-106 Non-Color Cues)
   it('ProvenancePanel distinguishes asserted facts with solid border and check icon', () => {
     const html = renderToString(
@@ -247,6 +272,31 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('urn:fkg:graph:inferred')
     expect(html).toContain('Why is this inferred? (View Proof)')
     expect(html).toContain('expl_transitive_locatedIn_987')
+  })
+
+  it('ProvenancePanel reports unknown instead of HermiT or asserted graph when provenance fields are null', () => {
+    const unknownSourceInferredRel: GraphRelationship = {
+      relation: 'locatedIn',
+      source: { __typename: 'Wine', id: 'wine:Margaux', label: 'Château Margaux', description: null },
+      target: { __typename: 'Region', id: 'region:France', label: 'France', description: null },
+      predicate_iri: 'http://example.org/wine#locatedIn',
+      predicate_label: 'located in',
+      is_inferred: true,
+      source_graph: null,
+      explanation_handle: null,
+    }
+
+    const html = renderToString(
+      <ProvenancePanel
+        selectedRelationship={unknownSourceInferredRel}
+        activeBuildId="bld_ca3f45ba"
+        reasonerName={null}
+      />,
+    )
+    expect(html).toContain('unknown')
+    expect(html).not.toContain('urn:fkg:graph:asserted')
+    expect(html).not.toContain('HermiT 1.4.3')
+    expect(html).not.toContain('Verified consistent')
   })
 
   // 7. InspectorPanel Integration & State Tests

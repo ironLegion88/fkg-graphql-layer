@@ -455,6 +455,19 @@ export async function setupMockGraphQL(page: Page, overrides: Record<string, unk
               path: statusOverride === 'FOUND' ? {
                 entities: [mockEntities.recipeBiryani, mockEntities.dishBiryani],
                 relations: ['servedAs'],
+                steps: [
+                  {
+                    source: mockEntities.recipeBiryani,
+                    target: mockEntities.dishBiryani,
+                    relation: 'servedAs',
+                    direction: 'OUTGOING',
+                    predicate_iri: 'http://foodkg.org/ontology/food#servedAs',
+                    predicate_label: 'served as',
+                    is_inferred: false,
+                    source_graph: 'urn:fkg:graph:asserted',
+                    explanation_handle: null,
+                  },
+                ],
               } : null,
               visited_nodes: 14,
               execution_time_ms: 12.5,

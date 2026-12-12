@@ -8,15 +8,14 @@ Background: `docs/project-status-2026-11-21.md` (what is broken and why). Agents
 
 Handed to the next agent in `docs/next-agent-prompt.md`. All three are needed whatever is decided later.
 
-| # | Work | Done when |
-|---|---|---|
-| 1 | Bring `sprint-2/cytoscape` into `main` through a pull request and a merge commit | `origin/main` has the work, CI on `main` is green or explained |
-| 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` |
-| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open |
+| # | Work | Done when | Status |
+|---|---|---|---|
+| 1 | Bring `sprint-2/cytoscape` into `main` through a pull request and a merge commit | `origin/main` has the work, CI on `main` is green or explained | **Done** (`PR #2` merged into `main` at `a0de6d8`) |
+| 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Done** (`PR #4` merged into `main` at `9f68df0`) |
+| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Open for merge** (`PR #6` on `fix/5-remediation-slice-1`, `Closes #5`) |
 
 ## 2. Only the owner can do these
 
-- **Run `gh auth login`.** The stored token is invalid. Without it no agent can open issues or pull requests, which the global git preferences require, and Task 1 stops at "branch pushed".
 - **Rotate the key in `api.ps1`.** It was never committed, but it is in plain text on disk.
 - **Approve merges into `main`.** The spike and remediation pull requests will wait for this.
 

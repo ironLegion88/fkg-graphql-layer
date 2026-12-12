@@ -19,6 +19,7 @@ from domain.models import (
     GraphEntity,
     GraphExpansion,
     GraphPath,
+    GraphPathStep,
     GraphRelationship,
     PathOptions,
     PathResult,
@@ -419,16 +420,26 @@ self, entity_id: str) -> GraphEntity | None:
         return paginate_relationships(center, relationships, options)
 
 
-    def _find_shortest_path(self, source_id: str, target_id: str, options: PathOptions, deadline: float | None = None) -> PathResult:
+    def _find_shortest_path(
+        self,
+        source_id: str,
+        target_id: str,
+        options: PathOptions,
+        deadline: float | None = None,
+    ) -> PathResult:
         if source_id == target_id:
             entity = self._get_entity(source_id)
             if entity is None:
                 return PathResult(status=PathStatus.NO_PATH)
-            return PathResult(status=PathStatus.SUCCESS, path=GraphPath(entities=(entity,), relations=()), visited_nodes=1)
+            return PathResult(
+                status=PathStatus.SUCCESS,
+                path=GraphPath(entities=(entity,), relations=(), steps=()),
+                visited_nodes=1,
+            )
 
         source_node = NamedNode(source_id)
         target_node = NamedNode(target_id)
-        
+
         if not any(self._store.quads_for_pattern(source_node, None, None, None)):
             return PathResult(status=PathStatus.NO_PATH)
         if not any(self._store.quads_for_pattern(target_node, None, None, None)):
@@ -436,59 +447,153 @@ self, entity_id: str) -> GraphEntity | None:
 
         relation_names = options.relations or self._profile.predicates.traversable_predicates
         allowed_predicates = {self._resolve_iri(r): r for r in relation_names}
-        
-        queue = [(source_id, [source_id], [])]
+
+        HopRecord = tuple[str, str, str, str, TraversalDirection, bool, str]
+        queue: list[tuple[str, list[str], list[HopRecord]]] = [(source_id, [source_id], [])]
         visited = {source_id}
-        
+
         while queue:
             if deadline is not None and time.monotonic() > deadline:
                 return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
 
-            current_id, path_ids, path_relations = queue.pop(0)
+            current_id, path_ids, path_hops = queue.pop(0)
 
-            
             if len(path_ids) - 1 >= options.max_depth:
                 continue
-                
+
             if len(visited) >= options.visited_node_limit:
                 return PathResult(status=PathStatus.BUDGET_EXHAUSTED, visited_nodes=len(visited))
-                
+
             current_node = NamedNode(current_id)
-            neighbors = []
-            
+            neighbors: list[tuple[str, HopRecord]] = []
+
             if options.direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(current_node, None, None, None):
-                    if not options.include_inferred and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value:
+                    if (
+                        not options.include_inferred
+                        and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
+                    ):
                         continue
                     if isinstance(quad.object, NamedNode) and isinstance(quad.predicate, NamedNode):
                         pred_iri = quad.predicate.value
                         if pred_iri in allowed_predicates:
-                            neighbors.append((quad.object.value, allowed_predicates[pred_iri]))
-                            
+                            source_graph = (
+                                quad.graph_name.value
+                                if hasattr(quad.graph_name, "value")
+                                else "default"
+                            )
+                            is_inferred = quad.graph_name == INFERRED_GRAPH
+                            neighbors.append(
+                                (
+                                    quad.object.value,
+                                    (
+                                        current_id,
+                                        quad.object.value,
+                                        allowed_predicates[pred_iri],
+                                        pred_iri,
+                                        TraversalDirection.OUTGOING,
+                                        is_inferred,
+                                        source_graph,
+                                    ),
+                                )
+                            )
+
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, None, current_node, None):
-                    if not options.include_inferred and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value:
+                    if (
+                        not options.include_inferred
+                        and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
+                    ):
                         continue
                     if isinstance(quad.subject, NamedNode) and isinstance(quad.predicate, NamedNode):
                         pred_iri = quad.predicate.value
                         if pred_iri in allowed_predicates:
-                            neighbors.append((quad.subject.value, allowed_predicates[pred_iri]))
-                            
-            for next_id, rel_name in neighbors:
+                            source_graph = (
+                                quad.graph_name.value
+                                if hasattr(quad.graph_name, "value")
+                                else "default"
+                            )
+                            is_inferred = quad.graph_name == INFERRED_GRAPH
+                            neighbors.append(
+                                (
+                                    quad.subject.value,
+                                    (
+                                        quad.subject.value,
+                                        current_id,
+                                        allowed_predicates[pred_iri],
+                                        pred_iri,
+                                        TraversalDirection.INCOMING,
+                                        is_inferred,
+                                        source_graph,
+                                    ),
+                                )
+                            )
+
+            for next_id, hop_record in neighbors:
                 if next_id == target_id:
-                    final_path_ids = path_ids + [next_id]
-                    final_relations = tuple(path_relations + [rel_name])
-                    entities = []
-                    for eid in final_path_ids:
-                        entities.append(self._get_entity(eid))
-                    path = GraphPath(entities=tuple(entities), relations=final_relations)
-                    return PathResult(status=PathStatus.SUCCESS, path=path, visited_nodes=len(visited) + 1)
-                    
+                    path = self._build_graph_path(
+                        [*path_ids, next_id],
+                        [*path_hops, hop_record],
+                    )
+                    return PathResult(
+                        status=PathStatus.SUCCESS,
+                        path=path,
+                        visited_nodes=len(visited) + 1,
+                    )
+
                 if next_id not in visited:
                     visited.add(next_id)
-                    queue.append((next_id, path_ids + [next_id], path_relations + [rel_name]))
-                    
+                    queue.append((next_id, path_ids + [next_id], path_hops + [hop_record]))
+
         return PathResult(status=PathStatus.NO_PATH, visited_nodes=len(visited))
+
+    def _build_graph_path(
+        self,
+        path_ids: list[str],
+        hops: list[tuple[str, str, str, str, TraversalDirection, bool, str]],
+    ) -> GraphPath:
+        entity_cache: dict[str, GraphEntity] = {}
+        pred_labels: dict[str, str] = {}
+
+        def resolve_entity(eid: str) -> GraphEntity:
+            if eid not in entity_cache:
+                entity_cache[eid] = self._get_entity(eid) or GraphEntity(
+                    id=eid,
+                    label=_iri_local_name(eid),
+                    kind=UNKNOWN_KIND,
+                )
+            return entity_cache[eid]
+
+        def resolve_pred_label(iri: str) -> str:
+            if iri not in pred_labels:
+                pred_labels[iri] = self._label_for(NamedNode(iri))
+            return pred_labels[iri]
+
+        entities = tuple(resolve_entity(eid) for eid in path_ids)
+        relations = tuple(hop[2] for hop in hops)
+        steps = tuple(
+            GraphPathStep(
+                source=resolve_entity(hop_src),
+                target=resolve_entity(hop_tgt),
+                relation=hop_rel,
+                direction=hop_dir,
+                predicate_iri=hop_pred_iri,
+                predicate_label=resolve_pred_label(hop_pred_iri),
+                is_inferred=hop_inferred,
+                source_graph=hop_graph,
+                explanation_handle=None,
+            )
+            for (
+                hop_src,
+                hop_tgt,
+                hop_rel,
+                hop_pred_iri,
+                hop_dir,
+                hop_inferred,
+                hop_graph,
+            ) in hops
+        )
+        return GraphPath(entities=entities, relations=relations, steps=steps)
 
     def _compare_entities(self, id_a: str, id_b: str, deadline: float | None = None) -> ComparisonResult:
         node_a = NamedNode(id_a)

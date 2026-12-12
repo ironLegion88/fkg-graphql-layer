@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   Route,
+  ArrowLeft,
   ArrowRightLeft,
   ArrowRight,
   Search,
@@ -163,7 +164,7 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
           )
         }
 
-        const pathTree = buildPathTree(result.path.entities, result.path.relations)
+        const pathTree = buildPathTree(result.path.entities, result.path.relations, result.path.steps)
 
         return (
           <div className="path-outcome-card outcome-found" data-testid="path-outcome-found">
@@ -196,15 +197,29 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
             <div className="path-sequence-flow" aria-label="Path step sequence">
               {result.path.entities.map((entity, idx) => {
                 const relation = idx > 0 ? result.path!.relations[idx - 1] : null
+                const step = idx > 0 ? result.path!.steps?.[idx - 1] : undefined
                 const isSource = idx === 0
                 const isTarget = idx === result.path!.entities.length - 1
+                const relationDisplay = step?.predicate_label || relation
 
                 return (
                   <React.Fragment key={`${entity.id}_flow_${idx}`}>
                     {relation && (
-                      <div className="path-relation-pill" title={`Relation: ${relation}`}>
-                        <span className="relation-text">{relation}</span>
-                        <ArrowRight size={13} className="relation-arrow" aria-hidden="true" />
+                      <div
+                        className="path-relation-pill"
+                        title={`Relation: ${relationDisplay}${step?.is_inferred ? ' [Inferred]' : ''}`}
+                        data-direction={step?.direction}
+                        data-inferred={step ? String(step.is_inferred) : undefined}
+                      >
+                        <span className="relation-text">
+                          {relationDisplay}
+                          {step?.is_inferred ? ' [Inferred]' : ''}
+                        </span>
+                        {step?.direction === 'INCOMING' ? (
+                          <ArrowLeft size={13} className="relation-arrow" aria-hidden="true" />
+                        ) : (
+                          <ArrowRight size={13} className="relation-arrow" aria-hidden="true" />
+                        )}
                       </div>
                     )}
                     <button

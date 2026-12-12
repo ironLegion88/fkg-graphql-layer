@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
-import type { GraphEntity, GraphExpansion, GraphRelationship } from '../api/graph'
+import type { ExplorerSession, GraphEntity, GraphExpansion, GraphPath, GraphRelationship } from '../interfaces/models'
 import {
   applyRedo,
   applyUndo,
+  capGraphToLimits,
   collapseExpansion,
   collapseNodeExpansion,
   emptyGraph,
+  graphWorkspaceReducer,
+  initialGraphWorkspaceState,
   initialUndoRedoStack,
   mergeExpansion,
   pushUndoExpansion,
@@ -227,6 +230,410 @@ describe('bounded graph state', () => {
       expect(res.graph.entities.leaf1).toEqual(leaf1)
       expect(res.stack.undoStack).toHaveLength(1)
       expect(res.stack.undoStack[0].centerId).toBe('root')
+    })
+  })
+
+  describe('graphWorkspaceReducer and visible budget enforcement (C1, C2)', () => {
+    it('select-then-undo keeps the selected center entity and redo restores neighbors', () => {
+      const root = entity('BancroftChardonnay')
+      const winery = entity('Bancroft')
+      const region = entity('NapaRegion')
+      const exp = expansion(root, [
+        relationship(root, winery, 'hasMaker'),
+        relationship(root, region, 'locatedIn'),
+      ])
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: root,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: exp,
+        requestId: 1,
+      })
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(2)
+
+      state = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(state.graph.entities)).toEqual(['BancroftChardonnay'])
+      expect(Object.keys(state.graph.relationships)).toHaveLength(0)
+      expect(state.selectedId).toBe('BancroftChardonnay')
+
+      state = graphWorkspaceReducer(state, { type: 'REDO' })
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(2)
+      expect(state.selectedId).toBe('BancroftChardonnay')
+    })
+
+    it('ignores stale APPLY_EXPANSION, EXPANSION_FAILED, and DRILL_DOWN_REPLACE responses', () => {
+      const alsace = entity('AlsaceRegion')
+      const french = entity('FrenchRegion')
+      const arroyo = entity('ArroyoGrandeRegion')
+      const california = entity('CaliforniaRegion')
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: alsace,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: arroyo,
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(arroyo, [relationship(arroyo, california, 'locatedIn')]),
+        requestId: 2,
+      })
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+
+      const afterStaleSuccess = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(alsace, [relationship(alsace, french, 'locatedIn')]),
+        requestId: 1,
+      })
+      expect(afterStaleSuccess).toBe(state)
+      expect(afterStaleSuccess.graph.entities.FrenchRegion).toBeUndefined()
+
+      const afterStaleError = graphWorkspaceReducer(state, {
+        type: 'EXPANSION_FAILED',
+        requestId: 1,
+        message: 'Delayed error',
+      })
+      expect(afterStaleError).toBe(state)
+
+      const afterStaleDrillDown = graphWorkspaceReducer(state, {
+        type: 'DRILL_DOWN_REPLACE',
+        entities: { [french.id]: french },
+        selectedId: french.id,
+        requestId: 1,
+      })
+      expect(afterStaleDrillDown).toBe(state)
+    })
+
+    it('advances latestRequestId on UNDO, REDO, RESET_GRAPH, RESTORE_SESSION, and RESTORE_DEEP_LINK', () => {
+      const a = entity('a')
+      const b = entity('b')
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: a,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(a, [relationship(a, b, 'rel')]),
+        requestId: 1,
+      })
+
+      const inFlightId = 2
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: inFlightId })
+
+      const afterUndo = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(afterUndo.latestRequestId).toBeGreaterThan(inFlightId)
+      expect(
+        graphWorkspaceReducer(afterUndo, {
+          type: 'APPLY_EXPANSION',
+          expansion: expansion(a, [relationship(a, entity('late'), 'rel')]),
+          requestId: inFlightId,
+        }),
+      ).toBe(afterUndo)
+
+      const afterRedo = graphWorkspaceReducer(afterUndo, { type: 'REDO' })
+      expect(afterRedo.latestRequestId).toBeGreaterThan(afterUndo.latestRequestId)
+
+      const afterReset = graphWorkspaceReducer(afterRedo, { type: 'RESET_GRAPH' })
+      expect(afterReset.latestRequestId).toBeGreaterThan(afterRedo.latestRequestId)
+
+      const afterDeepLink = graphWorkspaceReducer(afterReset, {
+        type: 'RESTORE_DEEP_LINK',
+        entities: { a },
+        preferredSelectedId: 'a',
+      })
+      expect(afterDeepLink.latestRequestId).toBeGreaterThan(afterReset.latestRequestId)
+
+      const session: ExplorerSession = {
+        version: '1.0.0',
+        profile_id: 'fkg-wine',
+        build_id: null,
+        created_at: '2026-12-07T00:00:00Z',
+        updated_at: '2026-12-07T00:00:00Z',
+        entities: { a },
+        relationships: {},
+        selected_id: 'a',
+        camera: { zoom: 1, pan: { x: 0, y: 0 } },
+        pinned_nodes: [],
+        layout_name: 'breadthfirst',
+        direction: 'BOTH',
+        include_inferred: true,
+      }
+      const afterSession = graphWorkspaceReducer(afterDeepLink, {
+        type: 'RESTORE_SESSION',
+        session,
+        source: 'manual',
+      })
+      expect(afterSession.latestRequestId).toBeGreaterThan(afterDeepLink.latestRequestId)
+    })
+
+    it('replaces existing graph on DRILL_DOWN_REPLACE, enforces limits, and merges subsequent expansions', () => {
+      const prior = entity('BancroftChardonnay')
+      const priorNeighbor = entity('NapaRegion')
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: prior,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(prior, [relationship(prior, priorNeighbor, 'locatedIn')]),
+        requestId: 1,
+      })
+
+      const w1 = entity('ClosDeLaPoussie')
+      const w2 = entity('ChateauDYquem')
+      const w3 = entity('ExtraWinery')
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_DRILL_DOWN',
+        requestId: 2,
+        breadcrumb: { classIri: 'wine:Winery', label: 'Winery', instanceCount: 3 },
+      })
+      state = graphWorkspaceReducer(
+        state,
+        {
+          type: 'DRILL_DOWN_REPLACE',
+          entities: { [w1.id]: w1, [w2.id]: w2, [w3.id]: w3 },
+          selectedId: w1.id,
+          requestId: 2,
+        },
+        { maxNodes: 2, maxEdges: 10 },
+      )
+      expect(Object.keys(state.graph.entities)).toEqual(['ClosDeLaPoussie', 'ChateauDYquem'])
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+      expect(state.notice).toContain('limit reached')
+
+      const wine = entity('ClosDeLaPoussieSancerre')
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(w1, [relationship(wine, w1, 'hasMaker')]),
+        requestId: 2,
+      })
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(1)
+    })
+
+    it('caps RESTORE_DEEP_LINK at 500 entities and selects a valid kept node', () => {
+      const entities: Record<string, GraphEntity> = {}
+      for (let i = 1; i <= 600; i++) {
+        const id = `wine:Entity_${String(i).padStart(3, '0')}`
+        entities[id] = entity(id)
+      }
+
+      const state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'RESTORE_DEEP_LINK',
+        entities,
+        preferredSelectedId: 'wine:Entity_550',
+      })
+
+      expect(Object.keys(state.graph.entities)).toHaveLength(500)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(0)
+      expect(state.selectedId).toBe('wine:Entity_001')
+      expect(state.notice).toContain('500')
+      expect(state.notice).toContain('limit reached')
+    })
+
+    it('caps RESTORE_SESSION at 500/1000, drops dangling edges, and reconciles pins and selection', () => {
+      const entities: Record<string, GraphEntity> = {}
+      for (let i = 1; i <= 600; i++) {
+        const id = `wine:Entity_${String(i).padStart(3, '0')}`
+        entities[id] = entity(id)
+      }
+      const relationships: Record<string, GraphRelationship> = {}
+      // Add an edge involving an entity beyond the 500 cap first
+      const danglingRel = relationship(entities['wine:Entity_001'], entities['wine:Entity_599'], 'locatedIn')
+      relationships[relationshipKey(danglingRel)] = danglingRel
+      for (let k = 0; k < 1100; k++) {
+        const srcIdx = (k % 500) + 1
+        const step = Math.floor(k / 500) + 1
+        const tgtIdx = ((srcIdx - 1 + step) % 500) + 1
+        const rel = relationship(
+          entities[`wine:Entity_${String(srcIdx).padStart(3, '0')}`],
+          entities[`wine:Entity_${String(tgtIdx).padStart(3, '0')}`],
+          'locatedIn',
+        )
+        relationships[relationshipKey(rel)] = rel
+      }
+
+      const cappedCheck = capGraphToLimits(entities, relationships)
+      expect(cappedCheck.rejectedNodes).toBe(100)
+      expect(cappedCheck.rejectedRelationships).toBe(101)
+
+      const session: ExplorerSession = {
+        version: '1.0.0',
+        profile_id: 'fkg-wine',
+        build_id: null,
+        created_at: '2026-12-07T00:00:00Z',
+        updated_at: '2026-12-07T00:00:00Z',
+        entities,
+        relationships,
+        selected_id: 'wine:Entity_580',
+        camera: { zoom: 1, pan: { x: 0, y: 0 } },
+        pinned_nodes: ['wine:Entity_001', 'wine:Entity_580'],
+        layout_name: 'breadthfirst',
+        direction: 'BOTH',
+        include_inferred: true,
+        name: 'Large Session',
+      }
+
+      const state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'RESTORE_SESSION',
+        session,
+        source: 'manual',
+      })
+
+      expect(Object.keys(state.graph.entities)).toHaveLength(500)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(1000)
+      expect(state.graph.relationships[relationshipKey(danglingRel)]).toBeUndefined()
+      expect(state.selectedId).toBe('wine:Entity_001')
+      expect(state.pinnedNodeIds).toEqual(['wine:Entity_001'])
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+      expect(state.notice).toContain('limit reached')
+    })
+
+    it('HIGHLIGHT_PATH enforces 500/1000 limits, preserves step direction/provenance, and is undoable', () => {
+      const seedEntities: Record<string, GraphEntity> = {}
+      const seedRelationships: Record<string, GraphRelationship> = {}
+      for (let i = 1; i <= 498; i++) {
+        seedEntities[`n${i}`] = entity(`n${i}`)
+      }
+      for (let i = 1; i <= 497; i++) {
+        const rel = relationship(seedEntities[`n${i}`], seedEntities[`n${i + 1}`], 'next')
+        seedRelationships[relationshipKey(rel)] = rel
+      }
+      for (let i = 1; i <= 497; i++) {
+        const rel = relationship(seedEntities[`n${i}`], seedEntities[`n${((i + 1) % 498) + 1}`], 'jump')
+        seedRelationships[relationshipKey(rel)] = rel
+      }
+      for (let i = 1; i <= 5; i++) {
+        const rel = relationship(seedEntities[`n${i}`], seedEntities[`n${i + 10}`], 'extra')
+        seedRelationships[relationshipKey(rel)] = rel
+      }
+      expect(Object.keys(seedRelationships)).toHaveLength(999)
+
+      const startState = {
+        ...initialGraphWorkspaceState,
+        graph: { entities: seedEntities, relationships: seedRelationships },
+      }
+
+      const p0 = entity('USRegion')
+      const p1 = entity('CaliforniaRegion')
+      const p2 = entity('NapaRegion')
+      const p3 = entity('BancroftChardonnay')
+      const path: GraphPath = {
+        entities: [p0, p1, p2, p3],
+        relations: ['locatedIn', 'locatedIn', 'locatedIn'],
+        steps: [
+          {
+            source: p1,
+            target: p0,
+            relation: 'locatedIn',
+            direction: 'INCOMING',
+            predicate_iri: 'wine:locatedIn',
+            predicate_label: 'locatedIn',
+            is_inferred: true,
+            source_graph: 'urn:fkg:graph:inferred',
+            explanation_handle: null,
+          },
+          {
+            source: p2,
+            target: p1,
+            relation: 'locatedIn',
+            direction: 'INCOMING',
+            predicate_iri: 'wine:locatedIn',
+            predicate_label: 'locatedIn',
+            is_inferred: false,
+            source_graph: 'urn:fkg:graph:asserted',
+            explanation_handle: null,
+          },
+          {
+            source: p3,
+            target: p2,
+            relation: 'locatedIn',
+            direction: 'INCOMING',
+            predicate_iri: 'wine:locatedIn',
+            predicate_label: 'locatedIn',
+            is_inferred: false,
+            source_graph: 'urn:fkg:graph:asserted',
+            explanation_handle: null,
+          },
+        ],
+      }
+
+      const highlighted = graphWorkspaceReducer(startState, {
+        type: 'HIGHLIGHT_PATH',
+        path,
+      })
+
+      expect(Object.keys(highlighted.graph.entities)).toHaveLength(500)
+      expect(Object.keys(highlighted.graph.relationships)).toHaveLength(1000)
+      const keptEdge = highlighted.graph.relationships[`${p1.id}|locatedIn|${p0.id}`]
+      expect(keptEdge).toBeDefined()
+      expect(keptEdge.is_inferred).toBe(true)
+      expect(keptEdge.source_graph).toBe('urn:fkg:graph:inferred')
+      expect(highlighted.notice).toContain('limit reached')
+
+      const undone = graphWorkspaceReducer(highlighted, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toHaveLength(498)
+      expect(Object.keys(undone.graph.relationships)).toHaveLength(999)
+
+      // Empty path is a safe no-op
+      expect(
+        graphWorkspaceReducer(startState, {
+          type: 'HIGHLIGHT_PATH',
+          path: { entities: [], relations: [] },
+        }),
+      ).toBe(startState)
+    })
+
+    it('REMOVE_NODE prunes pins and edges, and UNDO restores node, edges, and pin state', () => {
+      const a = entity('a')
+      const b = entity('b')
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: a,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: expansion(a, [relationship(a, b, 'rel')]),
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'TOGGLE_PIN_NODE', nodeId: 'b' })
+      expect(state.pinnedNodeIds).toEqual(['b'])
+
+      state = graphWorkspaceReducer(state, { type: 'REMOVE_NODE', nodeId: 'b' })
+      expect(state.graph.entities.b).toBeUndefined()
+      expect(Object.keys(state.graph.relationships)).toHaveLength(0)
+      expect(state.pinnedNodeIds).toEqual([])
+
+      // Collapse must not reverse a deletion record
+      const collapseAttempt = graphWorkspaceReducer(state, {
+        type: 'COLLAPSE_NODE_EXPANSION',
+        nodeId: 'b',
+      })
+      expect(collapseAttempt.graph.entities.b).toBeUndefined()
+
+      // Undo restores node b, its edge, and its pin state
+      const restored = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(restored.graph.entities.b).toEqual(b)
+      expect(Object.keys(restored.graph.relationships)).toHaveLength(1)
+      expect(restored.pinnedNodeIds).toEqual(['b'])
+
+      // Redo re-applies removal of node b and pin state
+      const reRemoved = graphWorkspaceReducer(restored, { type: 'REDO' })
+      expect(reRemoved.graph.entities.b).toBeUndefined()
+      expect(reRemoved.pinnedNodeIds).toEqual([])
     })
   })
 })

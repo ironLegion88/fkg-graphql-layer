@@ -9,7 +9,7 @@ import {
   FileText,
 } from 'lucide-react'
 import type { TreeNode } from './HierarchyTreeView'
-import type { ClassInfo, ComparisonResult, GraphEntity, GraphRelationship } from '../interfaces/models'
+import type { ClassInfo, ComparisonResult, GraphEntity, GraphPathStep, GraphRelationship } from '../interfaces/models'
 
 /**
  * Builds a hierarchical class tree from ClassInfo objects (AX-002).
@@ -91,22 +91,27 @@ export function buildClassHierarchyTree(
 export function buildPathTree(
   entities: GraphEntity[],
   relations: string[] = [],
+  steps?: GraphPathStep[],
 ): TreeNode<GraphEntity>[] {
   if (entities.length === 0) return []
 
   return entities.map((entity, index) => {
     const isSource = index === 0
     const isTarget = index === entities.length - 1
+    const step = index > 0 ? steps?.[index - 1] : undefined
     const incomingRelation = index > 0 ? relations[index - 1] : undefined
+    const subtitle = step
+      ? `${step.source.label || step.source.id} —[${step.predicate_label || step.relation}]→ ${step.target.label || step.target.id}${step.is_inferred ? ' [Inferred]' : ''}`
+      : incomingRelation
+        ? `← [${incomingRelation}] from step ${index}`
+        : isSource
+          ? 'Start Node (Source)'
+          : undefined
 
     return {
       id: `${entity.id}_step_${index}`,
       label: entity.label || entity.id,
-      subtitle: incomingRelation
-        ? `← [${incomingRelation}] from step ${index}`
-        : isSource
-          ? 'Start Node (Source)'
-          : undefined,
+      subtitle,
       icon: isSource ? (
         <Circle size={14} style={{ color: '#059669' }} />
       ) : isTarget ? (

@@ -115,11 +115,27 @@ class ExpansionPreview:
     groups: tuple[PreviewGroup, ...]
 
 @dataclass(frozen=True, slots=True)
+class GraphPathStep:
+    """One directed RDF hop along a discovered graph path with provenance."""
+
+    source: GraphEntity
+    target: GraphEntity
+    relation: str
+    direction: TraversalDirection
+    predicate_iri: str = ""
+    predicate_label: str | None = None
+    is_inferred: bool = False
+    source_graph: str | None = None
+    explanation_handle: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class GraphPath:
     """An ordered, database-neutral path between two graph entities."""
 
     entities: tuple[GraphEntity, ...]
     relations: tuple[str, ...]
+    steps: tuple[GraphPathStep, ...] = ()
 
 
 class PathStatus(str, Enum):

@@ -126,19 +126,23 @@ async def readiness_check(request: Request) -> JSONResponse:
 
     profile = request.app.state.graph_service.get_active_profile()
 
-    # The manifest hash is basically the build_id if it's content-addressed.
-    # reasoner status, consistency, validation summary would be in metadata if the reasoner ran.
+    triple_count = (
+        metadata.get("triple_count")
+        if metadata.get("triple_count") is not None
+        else current_data.get("triple_count", 0)
+    )
     response_data = {
         "status": "ok",
         "store_open": True,
         "active_build_id": build_id,
-        "manifest_hash": build_id, 
-        "triple_count": metadata.get("triple_count", current_data.get("triple_count", 0)),
-        "inferred_count": metadata.get("inferred_triple_count", 0),
+        "manifest_hash": build_id,
+        "triple_count": triple_count,
+        "inferred_count": metadata.get("inferred_triple_count") or 0,
         "semantic_profile": profile.package_id,
-        "reasoner_status": "completed" if metadata.get("inferred_triple_count") else "none",
-        "consistency": metadata.get("consistency", "unknown"),
-        "validation_summary": metadata.get("validation_summary", "unknown"),
+        "reasoner_status": metadata.get("reasoner_status") or "unknown",
+        "reasoner_name": metadata.get("reasoner_name") or metadata.get("reasoning_profile") or "unknown",
+        "consistency": metadata.get("consistency") or "unknown",
+        "validation_summary": metadata.get("validation_summary") or "unknown",
     }
     
     return JSONResponse(content=response_data)

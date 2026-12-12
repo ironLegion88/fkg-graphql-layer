@@ -197,7 +197,12 @@ def _write_build_metadata(
     metadata: dict[str, object] = {
         "created_at": datetime.now(UTC).isoformat(),
         "manifest": str(manifest_path),
+        "status": "ready",
         "reasoning_profile": reasoning_profile,
+        "reasoner_name": reasoning_profile,
+        "reasoner_status": "none" if reasoning_profile == "none" else "completed",
+        "consistency": "unknown",
+        "validation_summary": "unknown",
         "triple_count": triple_count,
         "inferred_triple_count": inferred_triple_count,
         "sources": [

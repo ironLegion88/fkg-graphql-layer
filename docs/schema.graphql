@@ -117,6 +117,19 @@ type GraphPageInfo {
 type GraphPath {
   entities: [Entity!]!
   relations: [String!]!
+  steps: [GraphPathStep!]!
+}
+
+type GraphPathStep {
+  source: Entity!
+  target: Entity!
+  relation: String!
+  direction: TraversalDirection!
+  predicate_iri: String
+  predicate_label: String
+  is_inferred: Boolean!
+  source_graph: String
+  explanation_handle: String
 }
 
 type GraphRelationship {

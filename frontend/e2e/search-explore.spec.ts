@@ -27,8 +27,8 @@ test.describe('Search and Explore Workflow (UW-001, UW-002, GE-001, GE-002, AC-1
     // Verify entity appears as selected node
     await expect(page.locator('.resource-header .resource-title')).toContainText('Hyderabadi Dum Biryani');
 
-    // Check canvas stats indicate at least 1 node
-    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
+    // Check canvas stats indicate selected entity and its 1-hop neighborhood are loaded
+    await expect(page.locator('.graph-stats')).toContainText('4 nodes');
   });
 
   test('expands entity, inspects neighbors, collapses and undoes expansion', async ({ page }) => {
@@ -37,7 +37,7 @@ test.describe('Search and Explore Workflow (UW-001, UW-002, GE-001, GE-002, AC-1
     await searchInput.fill('Biryani');
     await page.locator('.entity-result-item').filter({ hasText: 'Hyderabadi' }).first().click();
 
-    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
+    await expect(page.locator('.graph-stats')).toContainText('4 nodes');
 
     // Click Expand button
     const expandBtn = page.locator('button.primary-action', { hasText: 'Expand' });
@@ -53,8 +53,8 @@ test.describe('Search and Explore Workflow (UW-001, UW-002, GE-001, GE-002, AC-1
     await expect(collapseBtn).toBeVisible();
     await collapseBtn.click();
 
-    // Verify nodes are collapsed
-    await expect(page.locator('.graph-stats')).toContainText('0 nodes');
+    // Verify entity stays selected after collapsing its expansion
+    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
 
     // Test Redo: Click redo button in toolbar (collapse pushes to redo stack)
     const redoBtn = page.locator('button[aria-label="Redo expansion"]');
@@ -69,8 +69,8 @@ test.describe('Search and Explore Workflow (UW-001, UW-002, GE-001, GE-002, AC-1
     await expect(undoBtn).toBeEnabled();
     await undoBtn.click();
 
-    // Verify state reverts back to 0 nodes
-    await expect(page.locator('.graph-stats')).toContainText('0 nodes');
+    // Verify state reverts back to standalone selected entity
+    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
   });
 
   test('multi-hop traversal expands bounded neighborhood', async ({ page }) => {

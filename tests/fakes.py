@@ -8,6 +8,7 @@ from domain.models import (
     GraphEntity,
     GraphExpansion,
     GraphPath,
+    GraphPathStep,
     GraphRelationship,
     PathOptions,
     PathResult,
@@ -114,34 +115,70 @@ class FakeGraphRepository:
     async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
         return ExpansionPreview(entity_id=entity_id, total_count=0, groups=())
 
-    async def find_shortest_path(self, source_id: str, target_id: str, options: PathOptions, deadline: float | None = None) -> PathResult:
+    async def find_shortest_path(
+        self,
+        source_id: str,
+        target_id: str,
+        options: PathOptions,
+        deadline: float | None = None,
+    ) -> PathResult:
         if source_id == target_id:
-            return PathResult(status=PathStatus.SUCCESS, path=GraphPath(entities=(self.entities[source_id],), relations=()), visited_nodes=1)
-        queue = [(source_id, [source_id], [])]
+            return PathResult(
+                status=PathStatus.SUCCESS,
+                path=GraphPath(entities=(self.entities[source_id],), relations=(), steps=()),
+                visited_nodes=1,
+            )
+        queue: list[tuple[str, list[str], list[GraphPathStep]]] = [(source_id, [source_id], [])]
         visited = {source_id}
         while queue:
-            current, path_ids, path_rels = queue.pop(0)
+            current, path_ids, path_steps = queue.pop(0)
             if len(path_ids) - 1 >= options.max_depth:
                 continue
             for rel in self.relationships:
+                step: GraphPathStep | None = None
+                next_id: str | None = None
                 if rel.source.id == current and rel.target.id not in visited:
                     next_id = rel.target.id
-                    rel_name = rel.relation
-                    if next_id == target_id:
-                        entities = [self.entities[i] for i in path_ids + [next_id]]
-                        path = GraphPath(entities=tuple(entities), relations=tuple(path_rels + [rel_name]))
-                        return PathResult(status=PathStatus.SUCCESS, path=path, visited_nodes=len(visited)+1)
-                    visited.add(next_id)
-                    queue.append((next_id, path_ids + [next_id], path_rels + [rel_name]))
+                    step = GraphPathStep(
+                        source=rel.source,
+                        target=rel.target,
+                        relation=rel.relation,
+                        direction=TraversalDirection.OUTGOING,
+                        predicate_iri=rel.predicate_iri,
+                        predicate_label=rel.predicate_label,
+                        is_inferred=rel.is_inferred,
+                        source_graph=rel.source_graph,
+                        explanation_handle=rel.explanation_handle,
+                    )
                 elif rel.target.id == current and rel.source.id not in visited:
                     next_id = rel.source.id
-                    rel_name = rel.relation
+                    step = GraphPathStep(
+                        source=rel.source,
+                        target=rel.target,
+                        relation=rel.relation,
+                        direction=TraversalDirection.INCOMING,
+                        predicate_iri=rel.predicate_iri,
+                        predicate_label=rel.predicate_label,
+                        is_inferred=rel.is_inferred,
+                        source_graph=rel.source_graph,
+                        explanation_handle=rel.explanation_handle,
+                    )
+                if next_id is not None and step is not None:
+                    next_steps = [*path_steps, step]
                     if next_id == target_id:
-                        entities = [self.entities[i] for i in path_ids + [next_id]]
-                        path = GraphPath(entities=tuple(entities), relations=tuple(path_rels + [rel_name]))
-                        return PathResult(status=PathStatus.SUCCESS, path=path, visited_nodes=len(visited)+1)
+                        entities = [self.entities[i] for i in [*path_ids, next_id]]
+                        path = GraphPath(
+                            entities=tuple(entities),
+                            relations=tuple(s.relation for s in next_steps),
+                            steps=tuple(next_steps),
+                        )
+                        return PathResult(
+                            status=PathStatus.SUCCESS,
+                            path=path,
+                            visited_nodes=len(visited) + 1,
+                        )
                     visited.add(next_id)
-                    queue.append((next_id, path_ids + [next_id], path_rels + [rel_name]))
+                    queue.append((next_id, [*path_ids, next_id], next_steps))
         return PathResult(status=PathStatus.NO_PATH)
 
 
