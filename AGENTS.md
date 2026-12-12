@@ -27,7 +27,7 @@ The shell is Windows PowerShell. Run backend commands from the repo root and fro
 
 ```powershell
 # Backend
-.venv\Scripts\python.exe -m pytest                         # 146 tests, about 10 s
+.venv\Scripts\python.exe -m pytest                         # 150 tests, about 10 s
 .venv\Scripts\python.exe -m pytest tests\test_traversal.py -q
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m uvicorn main:app --port 8000   # needs a built store (see below)
@@ -71,7 +71,7 @@ frontend (App.tsx state → api/graph.ts) ──GraphQL──▶ api/graphql_sch
 
 - `domain/` holds plain dataclasses and Protocol ports; no storage imports.
 - SPARQL and `pyoxigraph` appear only under `adapters/oxigraph/` and `ingestion/`.
-- Two unrelated config files: the **build manifest** (`config/rdf-sources.yaml`) and the **runtime profile** (`config/*-profile.yaml`, `fixtures/food_profile.json`).
+- Two unrelated config files: the **build manifest** (`config/rdf-sources.yaml`, `config/fkg-spike-sources.yaml`) and the **runtime profile** (`config/*-profile.yaml`, `fixtures/food_profile.json`).
 - The frontend has no state library. All state is `useState` in `frontend/src/App.tsx` (1,974 lines); pure graph logic is in `frontend/src/graph/state.ts`.
 
 ## Conventions

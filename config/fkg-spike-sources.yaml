@@ -1,0 +1,17 @@
+version: 1
+sources:
+  - path: ../.data/fkg-spike/rdf/01-schema.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/02-taxonomy-and-ingredients.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/03-recipes-part-01.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+  - path: ../.data/fkg-spike/rdf/04-recipes-part-02.ttl
+    format: turtle
+    graph: urn:fkg:graph:asserted
+imports:
+  mode: disabled
+reasoning_profile: none
