@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
+from ingestion.build_store import build_store
 from ingestion.security import (
     FileSizeLimitError,
     ParserSecurityError,
@@ -135,3 +136,35 @@ def test_safe_parse_rdf_flat_entity_expansion_bomb(tmp_path):
     with pytest.raises(ParserSecurityError):
         safe_parse_rdf(flat_bomb, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
     assert len(store) == 0
+
+
+def test_safe_parse_rdf_billion_laughs_fixture():
+    fixture_bl = Path(__file__).parent / "fixtures" / "billion_laughs.rdf"
+    store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(fixture_bl, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
+    assert len(store) == 0
+
+
+def test_safe_parse_rdf_allows_wine_and_food_entities(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parent.parent
+    wine_store = Store()
+    wine_count = safe_parse_rdf(
+        repo_root / "wine.rdf",
+        RdfFormat.RDF_XML,
+        wine_store,
+        NamedNode("urn:test:wine"),
+    )
+    assert wine_count > 0
+
+    food_store = Store()
+    food_count = safe_parse_rdf(
+        repo_root / "vendor" / "food.rdf",
+        RdfFormat.RDF_XML,
+        food_store,
+        NamedNode("urn:test:food"),
+    )
+    assert food_count > 0
+
+    result = build_store(repo_root / "config" / "rdf-sources.yaml", tmp_path / "wine-out")
+    assert result.triple_count == 3648

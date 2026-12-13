@@ -7,6 +7,7 @@ import gc
 import json
 import os
 import shutil
+import traceback
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -113,15 +114,23 @@ def build_store(
         _replace_build_directory(temporary_directory, final_directory)
         _promote(output_root, build_id, metadata["triple_count"])
     except Exception as e:
-        shutil.rmtree(temporary_directory, ignore_errors=True)
+        exc_name = e.__class__.__name__
         # Retain error class and message, but ensure we don't leak the absolute temp/repo paths.
         # We assume custom exceptions like ParserSecurityError/ImportResolutionError have safe messages.
         # For general exceptions, we just print the class.
-        if isinstance(e, (ImportError, ValueError, RuntimeError)) or e.__class__.__name__ in ("ParserSecurityError", "ImportResolutionError", "PathTraversalError", "FileSizeLimitError"):
+        if isinstance(e, (ImportError, ValueError, RuntimeError)) or exc_name in (
+            "ParserSecurityError",
+            "ImportResolutionError",
+            "PathTraversalError",
+            "FileSizeLimitError",
+        ):
             safe_msg = str(e)
         else:
             safe_msg = "Internal error during build"
-        raise RuntimeError(f"Build failed: {e.__class__.__name__} - {safe_msg}") from e
+        traceback.clear_frames(e.__traceback__)
+        gc.collect()
+        shutil.rmtree(temporary_directory, ignore_errors=True)
+        raise RuntimeError(f"Build failed: {exc_name} - {safe_msg}") from e
 
     return StoreBuildResult(
         build_id,
@@ -142,47 +151,48 @@ def _load_store(
 ) -> tuple[int, int]:
     store_directory = build_directory / "store"
     store = Store(store_directory)
-    
-    # Load primary sources
-    for source in sources:
-        safe_path = validate_source_path(source.path, [manifest_dir, manifest_dir.parent])
-        safe_parse_rdf(
-            safe_path, 
-            FORMAT_BY_NAME[source.format], 
-            store, 
-            NamedNode(source.graph)
-        )
-        
-    # Load imports
-    for imp in resolved_imports:
-        safe_path = validate_source_path(imp.local_path, [manifest_dir, manifest_dir.parent])
-        # Auto-detect format for imports based on file extension
-        ext = safe_path.suffix.lower()
-        if ext in (".ttl", ".turtle"):
-            fmt = RdfFormat.TURTLE
-        elif ext in (".nt",):
-            fmt = RdfFormat.N_TRIPLES
-        elif ext in (".nq",):
-            fmt = RdfFormat.N_QUADS
-        elif ext in (".trig",):
-            fmt = RdfFormat.TRIG
-        else:
-            fmt = RdfFormat.RDF_XML
-        
-        safe_parse_rdf(
-            safe_path,
-            fmt,
-            store,
-            NamedNode(imp.target_graph)
-        )
+    try:
+        # Load primary sources
+        for source in sources:
+            safe_path = validate_source_path(source.path, [manifest_dir, manifest_dir.parent])
+            safe_parse_rdf(
+                safe_path,
+                FORMAT_BY_NAME[source.format],
+                store,
+                NamedNode(source.graph),
+            )
 
-    inferred_triple_count = materialize_semantics(store, reasoning_profile)
-    store.optimize()
-    store.flush()
-    triple_count = len(store)
-    del store
-    gc.collect()
-    return triple_count, inferred_triple_count
+        # Load imports
+        for imp in resolved_imports:
+            safe_path = validate_source_path(imp.local_path, [manifest_dir, manifest_dir.parent])
+            # Auto-detect format for imports based on file extension
+            ext = safe_path.suffix.lower()
+            if ext in (".ttl", ".turtle"):
+                fmt = RdfFormat.TURTLE
+            elif ext in (".nt",):
+                fmt = RdfFormat.N_TRIPLES
+            elif ext in (".nq",):
+                fmt = RdfFormat.N_QUADS
+            elif ext in (".trig",):
+                fmt = RdfFormat.TRIG
+            else:
+                fmt = RdfFormat.RDF_XML
+
+            safe_parse_rdf(
+                safe_path,
+                fmt,
+                store,
+                NamedNode(imp.target_graph),
+            )
+
+        inferred_triple_count = materialize_semantics(store, reasoning_profile)
+        store.optimize()
+        store.flush()
+        triple_count = len(store)
+        return triple_count, inferred_triple_count
+    finally:
+        del store
+        gc.collect()
 
 
 def _write_build_metadata(
@@ -251,14 +261,38 @@ def _replace_build_directory(source: Path, destination: Path) -> None:
 
 def _promote(output_root: Path, build_id: str, triple_count: object) -> None:
     output_root.mkdir(parents=True, exist_ok=True)
-    _write_json_atomic(
-        output_root / "current.json",
-        {
-            "build_id": build_id,
-            "path": f"builds/{build_id}",
-            "triple_count": int(triple_count),
-        },
-    )
+    current_json = output_root / "current.json"
+    existing_id: object = None
+    existing_prev: object = None
+    if current_json.is_file():
+        try:
+            existing = json.loads(current_json.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            existing = None
+        if isinstance(existing, dict):
+            existing_id = existing.get("build_id")
+            existing_prev = existing.get("previous_build_id")
+
+    previous_build_id: str | None = None
+    if isinstance(existing_id, str) and existing_id and existing_id != build_id:
+        previous_build_id = existing_id
+    elif (
+        existing_id == build_id
+        and isinstance(existing_prev, str)
+        and existing_prev
+        and existing_prev != build_id
+    ):
+        previous_build_id = existing_prev
+
+    payload: dict[str, object] = {
+        "build_id": build_id,
+        "path": f"builds/{build_id}",
+        "triple_count": int(triple_count),
+    }
+    if previous_build_id is not None:
+        payload["previous_build_id"] = previous_build_id
+
+    _write_json_atomic(current_json, payload)
 
 
 def _write_json_atomic(path: Path, value: object) -> None:

@@ -193,5 +193,4 @@ def test_build_store_hermit_blocks_inconsistent_ontology_from_promotion(tmp_path
 
     current = json.loads((output_root / "current.json").read_text(encoding="utf-8"))
     assert current["build_id"] == valid.build_id
-    promoted_dirs = [p for p in (output_root / "builds").iterdir() if not p.name.startswith(".")]
-    assert promoted_dirs == [Path(valid.build_path)]
+    assert list((output_root / "builds").iterdir()) == [Path(valid.build_path)]
