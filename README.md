@@ -128,7 +128,7 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 169 tests
+.\.venv\Scripts\python.exe -m pytest          # 170 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\

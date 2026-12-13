@@ -1,12 +1,14 @@
 """Tests for parser hardening and path security."""
 
 
+import hashlib
 from pathlib import Path
 
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
 from ingestion.build_store import build_store
+from ingestion.manifest import load_source_manifest
 from ingestion.security import (
     FileSizeLimitError,
     ParserSecurityError,
@@ -168,3 +170,24 @@ def test_safe_parse_rdf_allows_wine_and_food_entities(tmp_path: Path):
 
     result = build_store(repo_root / "config" / "rdf-sources.yaml", tmp_path / "wine-out")
     assert result.triple_count == 3648
+
+
+def test_rdf_eol_attributes_and_food_import_checksum() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    gitattributes = (repo_root / ".gitattributes").read_text(encoding="utf-8")
+    rules = {
+        " ".join(line.split())
+        for line in gitattributes.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert "*.rdf text eol=lf" in rules
+    assert "*.ttl text eol=lf" in rules
+    assert "*.owl text eol=lf" in rules
+
+    food_bytes = (repo_root / "vendor" / "food.rdf").read_bytes()
+    assert b"\r" not in food_bytes, (
+        "vendor/food.rdf must use LF line endings (re-checkout with .gitattributes eol=lf)"
+    )
+    manifest = load_source_manifest(repo_root / "config" / "rdf-sources.yaml")
+    food_iri = "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food"
+    assert manifest.imports.checksums[food_iri] == hashlib.sha256(food_bytes).hexdigest()

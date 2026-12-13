@@ -27,7 +27,7 @@ The shell is Windows PowerShell. Run backend commands from the repo root and fro
 
 ```powershell
 # Backend
-.venv\Scripts\python.exe -m pytest                         # 169 tests, about 15 s
+.venv\Scripts\python.exe -m pytest                         # 170 tests, about 15 s
 .venv\Scripts\python.exe -m pytest tests\test_traversal.py -q
 .venv\Scripts\python.exe -m ruff check .
 .venv\Scripts\python.exe -m uvicorn main:app --port 8000   # needs a built store (see below)

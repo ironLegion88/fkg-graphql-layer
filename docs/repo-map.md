@@ -24,7 +24,7 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (169 tests)
+├── tests/                  pytest (170 tests)
 ├── frontend/               React 19 + TypeScript + Vite explorer (vitest 157, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── AGENTS.md, CLAUDE.md    Agent entry point (CLAUDE.md only imports AGENTS.md)
@@ -32,6 +32,7 @@ graphql_layer/
 ├── vendor/food.rdf         Vendored W3C food ontology imported by wine.rdf
 ├── wine.rdf, wine-labels.ttl, pizza.owl     Source ontologies
 ├── wine.yaml, wine-with-labels.yaml, GRAPHDB_SETUP.md   Legacy GraphDB endpoint setup
+├── .gitattributes             LF line-ending rules for *.rdf, *.ttl, *.owl
 ├── .github/workflows/ci.yml   The only CI workflow
 └── .data/                  (gitignored) built stores: .data/oxigraph/builds/<id>/, current.json
 ```
@@ -254,7 +255,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (169 in total), so parametrised cases count separately.
+Counts are collected test items (170 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -274,7 +275,7 @@ Counts are collected test items (169 in total), so parametrised cases count sepa
 | `test_telemetry.py` | 3 | A separate small FastAPI app |
 | `test_ingestion.py` | 7 | Real `build_store` in temp directories (including `previous_build_id` preservation) |
 | `test_import_resolution.py` | 6 | Real resolver |
-| `test_parser_security.py` | 10 | `ingestion/security.py` (including XML entity bounds) |
+| `test_parser_security.py` | 11 | `ingestion/security.py` (including XML entity bounds) |
 | `test_serialization.py` | 12 | Parsing of `tests/fixtures/*` |
 | `test_additional_fixtures.py` | 3 | Fixture well-formedness |
 | `test_reasoning.py` | 3 | `rdfs-wine-parity`, `none` |
