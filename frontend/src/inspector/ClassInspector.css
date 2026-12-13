@@ -151,7 +151,7 @@
 .hierarchy-pill-iri {
   font-family: monospace;
   font-size: 10.5px;
-  color: #7c8e88;
+  color: #567069;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -213,7 +213,7 @@
 /* Collapsible Ancestors / Descendants details */
 .details-toggle {
   font-size: 11px;
-  color: #287b73;
+  color: #1d635c;
   cursor: pointer;
   font-weight: 600;
   margin-top: 2px;

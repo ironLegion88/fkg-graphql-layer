@@ -42,6 +42,7 @@ import {
   generateDeepLinkUrl,
   copyDeepLink,
 } from './deepLinks'
+import { useFocusTrap } from '../accessibility/useFocusTrap'
 import './SessionManager.css'
 
 export interface SessionManagerProps {
@@ -96,7 +97,11 @@ export const SessionManager: React.FC<SessionManagerProps> = ({
   const [compatibility, setCompatibility] = useState<SessionCompatibility | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const modalContainerRef = useRef<HTMLDivElement | null>(null)
+  const modalContainerRef = useFocusTrap<HTMLDivElement>({
+    isActive: isOpen,
+    onEscape: onClose,
+    initialFocusSelector: '.session-modal-close-btn',
+  })
 
   const nodeCount = Object.keys(currentGraph.entities).length
   const edgeCount = Object.keys(currentGraph.relationships).length
@@ -112,18 +117,6 @@ export const SessionManager: React.FC<SessionManagerProps> = ({
       setRecentSessions(listSavedSessions())
     }
   }, [isOpen, initialTab])
-
-  // Keyboard accessibility: Escape to close
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
 
   if (!isOpen) return null
 

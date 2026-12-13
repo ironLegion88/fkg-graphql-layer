@@ -25,7 +25,7 @@
 }
 
 .path-header-icon {
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .path-builder-title {
@@ -38,7 +38,7 @@
 .path-builder-subtitle {
   margin: 2px 0 0 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .path-close-btn {
@@ -46,7 +46,7 @@
   background: transparent;
   font-size: 1.4rem;
   line-height: 1;
-  color: #94a3b8;
+  color: #475569;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 6px;
@@ -142,7 +142,7 @@
 .input-spinner {
   position: absolute;
   right: 12px;
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .swap-btn-container {
@@ -217,7 +217,7 @@
 
 .item-id {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -227,7 +227,7 @@
   background: transparent;
   border: none;
   font-size: 0.75rem;
-  color: #0284c7;
+  color: #0369a1;
   text-align: left;
   cursor: pointer;
   padding: 2px 4px;
@@ -244,7 +244,7 @@
 }
 
 .quick-picks-label {
-  color: #64748b;
+  color: #475569;
   font-weight: 500;
 }
 
@@ -293,7 +293,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -306,11 +306,11 @@
 }
 
 .find-path-btn:hover:not(:disabled) {
-  background: #0369a1;
+  background: #075985;
 }
 
 .find-path-btn:disabled {
-  background: #94a3b8;
+  background: #64748b;
   cursor: not-allowed;
   opacity: 0.7;
 }
@@ -334,7 +334,7 @@
   gap: 10px;
   padding: 24px;
   text-align: center;
-  color: #64748b;
+  color: #475569;
   font-size: 0.875rem;
 }
 
@@ -425,7 +425,7 @@
   gap: 6px;
   margin-top: 8px !important;
   font-size: 0.75rem !important;
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 .path-action-btn {
@@ -441,13 +441,13 @@
 }
 
 .path-action-btn.primary {
-  background: #059669;
+  background: #047857;
   color: #ffffff;
   border: none;
 }
 
 .path-action-btn.primary:hover {
-  background: #047857;
+  background: #065f46;
 }
 
 /* Sequence flow */
@@ -501,7 +501,7 @@
   align-items: center;
   gap: 4px;
   font-size: 0.75rem;
-  color: #0284c7;
+  color: #0369a1;
   font-weight: 600;
   background: #e0f2fe;
   padding: 3px 8px;

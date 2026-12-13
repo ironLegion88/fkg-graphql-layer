@@ -67,7 +67,7 @@ body.resizing-col {
 
 .eyebrow {
   margin: 0;
-  color: #6a827a;
+  color: #567069;
   font: 700 11px/1.2 'Space Grotesk', sans-serif;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -195,7 +195,7 @@ body.resizing-col {
 }
 
 .panel-toggle-btn.active {
-  color: #287b73;
+  color: #1d635c;
   background: #eef8f4;
   border-color: #9eccba;
 }
@@ -297,7 +297,7 @@ body.resizing-col {
 }
 
 .text-accent {
-  color: #287b73;
+  color: #1d635c;
 }
 
 .text-danger {

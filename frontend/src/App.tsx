@@ -1804,7 +1804,7 @@ function App() {
             }}
           >
             <span style={{ fontWeight: 600, color: '#334155' }}>Depth:</span>
-            <span style={{ color: '#0284c7', fontWeight: 700 }}>
+            <span style={{ color: '#0369a1', fontWeight: 700 }}>
               {traversalDepth} {traversalDepth === 1 ? 'hop' : 'hops'}
             </span>
           </div>

@@ -10,12 +10,6 @@
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
-  animation: sessionOverlayFadeIn 0.2s ease-out;
-}
-
-@keyframes sessionOverlayFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
 }
 
 .session-modal-container {
@@ -33,11 +27,9 @@
 
 @keyframes sessionModalSlideUp {
   from {
-    opacity: 0;
     transform: translateY(12px) scale(0.98);
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
@@ -65,7 +57,7 @@
   height: 36px;
   border-radius: 9px;
   background: #e0f2fe;
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .session-modal-title {
@@ -78,7 +70,7 @@
 .session-modal-subtitle {
   margin: 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .session-modal-close-btn {
@@ -90,7 +82,7 @@
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
-  color: #64748b;
+  color: #475569;
   cursor: pointer;
   transition: background-color 0.15s, color 0.15s;
 }
@@ -118,7 +110,7 @@
   background: transparent;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #64748b;
+  color: #475569;
   border-bottom: 2px solid transparent;
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;
@@ -129,8 +121,8 @@
 }
 
 .session-tab-btn.active {
-  color: #0284c7;
-  border-bottom-color: #0284c7;
+  color: #0369a1;
+  border-bottom-color: #0369a1;
 }
 
 /* Content Body */
@@ -163,7 +155,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: #475569;
   font-weight: 600;
 }
 
@@ -217,7 +209,7 @@
   padding: 0.625rem 1.25rem;
   border-radius: 8px;
   border: none;
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
   font-size: 0.875rem;
   font-weight: 600;
@@ -226,7 +218,7 @@
 }
 
 .session-btn-primary:hover {
-  background: #0369a1;
+  background: #075985;
 }
 
 .session-btn-primary:active {
@@ -424,7 +416,7 @@
 
 .session-saved-meta {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   display: flex;
   align-items: center;
   gap: 0.5rem;

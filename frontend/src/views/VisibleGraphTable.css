@@ -55,7 +55,7 @@
   left: 10px;
   top: 50%;
   transform: translateY(-50%);
-  color: #64748b;
+  color: #475569;
   pointer-events: none;
 }
 
@@ -66,7 +66,7 @@
   transform: translateY(-50%);
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #475569;
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
@@ -128,7 +128,7 @@
 .table-stats-summary {
   margin-left: auto;
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   white-space: nowrap;
 }
 
@@ -195,11 +195,11 @@
 }
 
 .sort-icon-inactive {
-  color: #94a3b8;
+  color: #475569;
 }
 
 .sort-icon-active {
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .th-actions {
@@ -261,7 +261,7 @@
 }
 
 .kind-icon.property-icon {
-  color: #059669;
+  color: #047857;
 }
 
 .kind-icon.individual-icon {
@@ -290,7 +290,7 @@
   align-items: center;
   gap: 4px;
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   font-weight: 500;
 }
 
@@ -320,13 +320,13 @@
 /* Source Graph */
 .source-graph-name {
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .default-graph-tag {
   font-style: italic;
-  color: #94a3b8;
+  color: #475569;
 }
 
 /* Actions Column */
@@ -388,7 +388,7 @@
 }
 
 .empty-icon {
-  color: #94a3b8;
+  color: #475569;
   margin-bottom: 12px;
 }
 
@@ -401,7 +401,7 @@
 
 .empty-secondary {
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
   margin: 0;
 }
 

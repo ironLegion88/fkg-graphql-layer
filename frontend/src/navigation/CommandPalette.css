@@ -9,7 +9,6 @@
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
-  animation: fadeIn 0.15s ease-out;
 }
 
 .palette-modal {
@@ -35,7 +34,7 @@
 }
 
 .palette-search-icon {
-  color: #287b73;
+  color: #1d635c;
   flex-shrink: 0;
 }
 
@@ -50,7 +49,7 @@
 }
 
 .palette-input::placeholder {
-  color: #728780;
+  color: #567069;
 }
 
 .palette-close-btn {
@@ -58,7 +57,7 @@
   place-items: center;
   border: none;
   background: transparent;
-  color: #728780;
+  color: #567069;
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
@@ -82,7 +81,7 @@
   padding: 8px 10px 4px;
   font-size: 11px;
   font-weight: 700;
-  color: #6a827a;
+  color: #49635e;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -106,7 +105,7 @@
 .palette-item-icon {
   display: grid;
   place-items: center;
-  color: #287b73;
+  color: #1d635c;
   width: 20px;
   height: 20px;
 }
@@ -129,7 +128,7 @@
 
 .palette-item-subtitle {
   font-size: 11px;
-  color: #728780;
+  color: #49635e;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -151,12 +150,12 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
-  color: #287b73;
+  color: #1d635c;
   font-weight: 600;
 }
 
 .palette-enter-hint {
-  color: #287b73;
+  color: #1d635c;
   display: grid;
   place-items: center;
 }
@@ -164,7 +163,7 @@
 .palette-empty {
   padding: 28px;
   text-align: center;
-  color: #728780;
+  color: #49635e;
   font-size: 13px;
 }
 
@@ -176,7 +175,7 @@
   background: #fafcf8;
   border-top: 1px solid #e2ece5;
   font-size: 11px;
-  color: #728780;
+  color: #49635e;
 }
 
 .palette-footer kbd {
@@ -196,11 +195,9 @@
 
 @keyframes slideDown {
   from {
-    opacity: 0;
     transform: translateY(-8px) scale(0.98);
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }

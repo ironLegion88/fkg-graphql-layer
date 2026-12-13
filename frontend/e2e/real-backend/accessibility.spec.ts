@@ -81,7 +81,10 @@ test.describe('Real-backend Wine accessibility & focus-trap checks (C13)', () =>
     await expectNoSeriousOrCriticalAxeViolations(page, 'Consistency inspector tab');
 
     await page.locator('#tab-classes-btn').click();
-    const wineClassBtn = page.locator('.tree-label-btn').filter({ hasText: /^Wine$/ }).first();
+    const wineClassBtn = page
+      .locator('.tree-label-btn')
+      .filter({ has: page.locator('.class-label-text', { hasText: /^Wine$/ }) })
+      .first();
     await expect(wineClassBtn).toBeVisible();
     await wineClassBtn.click();
     await page.locator('#tab-class').click();

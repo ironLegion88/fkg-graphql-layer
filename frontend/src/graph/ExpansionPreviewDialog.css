@@ -13,11 +13,9 @@
 
 @keyframes dialogFadeIn {
   from {
-    opacity: 0;
     transform: scale(0.97);
   }
   to {
-    opacity: 1;
     transform: scale(1);
   }
 }
@@ -61,7 +59,7 @@
   height: 40px;
   border-radius: 10px;
   background: #ecfdf5;
-  color: #059669;
+  color: #047857;
   border: 1px solid #a7f3d0;
   flex-shrink: 0;
 }
@@ -90,7 +88,7 @@
 .dialog-entity-id {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.72rem;
-  color: #64748b;
+  color: #475569;
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -100,7 +98,7 @@
 .dialog-close-btn {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: #475569;
   cursor: pointer;
   padding: 0.4rem;
   border-radius: 6px;
@@ -128,7 +126,7 @@
   justify-content: center;
   padding: 3rem 1rem;
   gap: 1rem;
-  color: #64748b;
+  color: #475569;
   font-size: 0.875rem;
 }
 
@@ -157,7 +155,7 @@
 }
 
 .stats-label {
-  color: #64748b;
+  color: #475569;
   margin-right: 0.35rem;
 }
 
@@ -175,7 +173,7 @@
 .action-link-btn {
   background: none;
   border: none;
-  color: #0284c7;
+  color: #0369a1;
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
@@ -192,7 +190,7 @@
 }
 
 .action-link-btn:disabled {
-  color: #94a3b8;
+  color: #475569;
   cursor: not-allowed;
 }
 
@@ -332,12 +330,12 @@
 }
 
 .dialog-btn.primary {
-  background: #0284c7;
+  background: #0369a1;
   color: #ffffff;
 }
 
 .dialog-btn.primary:hover:not(:disabled) {
-  background: #0369a1;
+  background: #075985;
 }
 
 .dialog-btn:disabled {
