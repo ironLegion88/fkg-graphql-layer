@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from pyoxigraph import BlankNode, NamedNode, Quad, Store
+from pyoxigraph import BlankNode, NamedNode, Quad, RdfFormat, Store
 
 RDF_TYPE = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
 RDF_FIRST = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#first")
@@ -216,9 +216,9 @@ def _run_hermit_provider(store: Store, inferred_graph: NamedNode) -> int:
         # Since this is internally generated, we can directly use store.load
         initial_count = len(store)
         store.load(
-            str(output_path),
-            mime_type="application/n-triples",
+            path=output_path,
+            format=RdfFormat.N_TRIPLES,
             base_iri=None,
-            to_graph=inferred_graph
+            to_graph=inferred_graph,
         )
         return len(store) - initial_count
