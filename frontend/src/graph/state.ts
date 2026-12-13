@@ -4,7 +4,30 @@ import type {
   GraphExpansion,
   GraphPath,
   GraphRelationship,
+  TraversalDirection,
 } from '../interfaces/models'
+
+export interface ExpansionFilterOptions {
+  direction?: TraversalDirection
+  relations?: readonly string[]
+  includeInferred?: boolean
+}
+
+export function canonicalExpansionFilterKey(options: ExpansionFilterOptions = {}): string {
+  const dir = options.direction ?? 'BOTH'
+  const rels = Array.from(
+    new Set((options.relations ?? []).map((r) => r.trim()).filter(Boolean)),
+  ).sort()
+  const inferred = options.includeInferred ?? true
+  return JSON.stringify({ d: dir, r: rels, i: inferred })
+}
+
+export function entityFilterCursorKey(
+  entityId: string,
+  options: ExpansionFilterOptions = {},
+): string {
+  return `${entityId}::${canonicalExpansionFilterKey(options)}`
+}
 
 export interface ExplorerGraph {
   entities: Record<string, GraphEntity>
@@ -27,6 +50,9 @@ export interface ExpansionRecord {
   removedEntities?: Record<string, GraphEntity>
   removedRelationships?: Record<string, GraphRelationship>
   removedPinnedNodeIds?: string[]
+  cursorKey?: string
+  previousCursor?: string | null
+  nextCursor?: string | null
 }
 
 export interface MergeExpansionResult {
@@ -60,7 +86,7 @@ export interface GraphWorkspaceState {
   selectedId: string | null
   selectedRelationship: GraphRelationship | null
   undoRedoStack: UndoRedoStack
-  nextCursorByEntity: Record<string, string | null>
+  nextCursorByFilter: Record<string, string | null>
   pinnedNodeIds: string[]
   notice: string | null
   latestRequestId: number
@@ -76,6 +102,8 @@ export type GraphWorkspaceAction =
       expansion: GraphExpansion
       requestId: number
       pushHistory?: boolean
+      filterOptions?: ExpansionFilterOptions
+      preserveNotice?: boolean
     }
   | { type: 'EXPANSION_FAILED'; requestId: number; message: string }
   | {
@@ -144,7 +172,7 @@ export const initialGraphWorkspaceState: GraphWorkspaceState = {
   selectedId: null,
   selectedRelationship: null,
   undoRedoStack: initialUndoRedoStack,
-  nextCursorByEntity: {},
+  nextCursorByFilter: {},
   pinnedNodeIds: [],
   notice: null,
   latestRequestId: 0,
@@ -620,26 +648,35 @@ export function graphWorkspaceReducer(
       const hasChanges =
         result.record.addedNodeIds.length > 0 ||
         result.record.addedRelationshipIds.length > 0
+      const cursorKey = entityFilterCursorKey(action.expansion.center.id, action.filterOptions)
+      const previousCursor = state.nextCursorByFilter[cursorKey] ?? null
+      const nextCursor = result.limitReached ? null : action.expansion.page_info.next_cursor
+      const recordWithCursor: ExpansionRecord = {
+        ...result.record,
+        cursorKey,
+        previousCursor,
+        nextCursor,
+      }
       const nextStack =
         pushHistory && hasChanges
-          ? pushUndoExpansion(state.undoRedoStack, result.record)
+          ? pushUndoExpansion(state.undoRedoStack, recordWithCursor)
           : state.undoRedoStack
-      const nextCursors = {
-        ...state.nextCursorByEntity,
-        [action.expansion.center.id]: result.limitReached
-          ? null
-          : action.expansion.page_info.next_cursor,
-      }
-      const nextNotice = result.limitReached
+      const nextCursors = withCursorValue(state.nextCursorByFilter, cursorKey, nextCursor)
+      const computedNotice = result.limitReached
         ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Undo or reset before expanding further.`
         : action.expansion.page_info.truncated
           ? 'More relationships are available for this entity.'
           : null
+      const nextNotice = action.preserveNotice
+        ? state.notice?.includes('Visible graph limit reached')
+          ? state.notice
+          : computedNotice ?? state.notice
+        : computedNotice
       return {
         ...state,
         graph: result.graph,
         undoRedoStack: nextStack,
-        nextCursorByEntity: nextCursors,
+        nextCursorByFilter: nextCursors,
         notice: nextNotice,
       }
     }
@@ -723,8 +760,9 @@ export function graphWorkspaceReducer(
       if (!undoneRecord) {
         return state
       }
-      const nextCursors = { ...state.nextCursorByEntity }
-      delete nextCursors[undoneRecord.centerId]
+      const nextCursors = undoneRecord.cursorKey
+        ? withCursorValue(state.nextCursorByFilter, undoneRecord.cursorKey, undoneRecord.previousCursor)
+        : clearEntityCursors(state.nextCursorByFilter, undoneRecord.centerId)
       const candidatePins = [
         ...state.pinnedNodeIds,
         ...(undoneRecord.removedPinnedNodeIds ?? []),
@@ -739,7 +777,7 @@ export function graphWorkspaceReducer(
         ...state,
         graph: newGraph,
         undoRedoStack: newStack,
-        nextCursorByEntity: nextCursors,
+        nextCursorByFilter: nextCursors,
         ...reconciled,
         latestRequestId: state.latestRequestId + 1,
         notice: null,
@@ -755,6 +793,9 @@ export function graphWorkspaceReducer(
       if (!redoneRecord) {
         return state
       }
+      const nextCursors = redoneRecord.cursorKey
+        ? withCursorValue(state.nextCursorByFilter, redoneRecord.cursorKey, redoneRecord.nextCursor)
+        : state.nextCursorByFilter
       const removedPinsSet = new Set(redoneRecord.removedPinnedNodeIds ?? [])
       const candidatePins = state.pinnedNodeIds.filter((id) => !removedPinsSet.has(id))
       const reconciled = reconcileSelectionAndPins(
@@ -773,6 +814,7 @@ export function graphWorkspaceReducer(
         ...state,
         graph: newGraph,
         undoRedoStack: newStack,
+        nextCursorByFilter: nextCursors,
         ...reconciled,
         latestRequestId: state.latestRequestId + 1,
         notice:
@@ -794,8 +836,13 @@ export function graphWorkspaceReducer(
           notice: 'No expansions found to collapse for the selected node.',
         }
       }
-      const nextCursors = { ...state.nextCursorByEntity }
-      delete nextCursors[collapsedRecord.centerId]
+      const nextCursors = collapsedRecord.cursorKey
+        ? withCursorValue(
+            state.nextCursorByFilter,
+            collapsedRecord.cursorKey,
+            collapsedRecord.previousCursor,
+          )
+        : clearEntityCursors(state.nextCursorByFilter, collapsedRecord.centerId)
       const reconciled = reconcileSelectionAndPins(
         newGraph,
         state.selectedId,
@@ -806,7 +853,7 @@ export function graphWorkspaceReducer(
         ...state,
         graph: newGraph,
         undoRedoStack: newStack,
-        nextCursorByEntity: nextCursors,
+        nextCursorByFilter: nextCursors,
         ...reconciled,
         latestRequestId: state.latestRequestId + 1,
         notice: 'Collapsed expansion involving selected node.',
@@ -836,8 +883,7 @@ export function graphWorkspaceReducer(
         removedRelationships,
         removedPinnedNodeIds: wasPinned ? [action.nodeId] : undefined,
       }
-      const nextCursors = { ...state.nextCursorByEntity }
-      delete nextCursors[action.nodeId]
+      const nextCursors = clearEntityCursors(state.nextCursorByFilter, action.nodeId)
       const reconciled = reconcileSelectionAndPins(
         newGraph,
         state.selectedId === action.nodeId ? null : state.selectedId,
@@ -849,7 +895,7 @@ export function graphWorkspaceReducer(
         ...state,
         graph: newGraph,
         undoRedoStack: pushUndoExpansion(state.undoRedoStack, removalRecord),
-        nextCursorByEntity: nextCursors,
+        nextCursorByFilter: nextCursors,
         ...reconciled,
         latestRequestId: state.latestRequestId + 1,
         notice: `Removed "${label}" and connected edges from canvas.`,
@@ -943,7 +989,7 @@ export function graphWorkspaceReducer(
         selectedId: nextSelectedId,
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
-        nextCursorByEntity: {},
+        nextCursorByFilter: {},
         pinnedNodeIds: [],
         notice: capped.limitReached
           ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Class view truncated.`
@@ -965,7 +1011,7 @@ export function graphWorkspaceReducer(
         selectedId: nextSelectedId,
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
-        nextCursorByEntity: {},
+        nextCursorByFilter: {},
         pinnedNodeIds: [],
         drillDownBreadcrumb: null,
         latestRequestId: state.latestRequestId + 1,
@@ -1009,7 +1055,7 @@ export function graphWorkspaceReducer(
         selectedId: nextSelectedId,
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
-        nextCursorByEntity: {},
+        nextCursorByFilter: {},
         pinnedNodeIds: nextPinned,
         drillDownBreadcrumb: null,
         latestRequestId: state.latestRequestId + 1,
@@ -1024,7 +1070,7 @@ export function graphWorkspaceReducer(
         selectedId: null,
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
-        nextCursorByEntity: {},
+        nextCursorByFilter: {},
         pinnedNodeIds: [],
         latestRequestId: state.latestRequestId + 1,
         drillDownBreadcrumb: action.clearBreadcrumb ? null : state.drillDownBreadcrumb,
@@ -1034,7 +1080,7 @@ export function graphWorkspaceReducer(
     case 'CLEAR_CURSORS':
       return {
         ...state,
-        nextCursorByEntity: {},
+        nextCursorByFilter: {},
       }
 
     case 'SET_NOTICE':
@@ -1058,6 +1104,34 @@ export function graphWorkspaceReducer(
     default:
       return state
   }
+}
+
+function withCursorValue(
+  cursors: Record<string, string | null>,
+  key: string,
+  value: string | null | undefined,
+): Record<string, string | null> {
+  const next = { ...cursors }
+  if (value) {
+    next[key] = value
+  } else {
+    delete next[key]
+  }
+  return next
+}
+
+function clearEntityCursors(
+  cursors: Record<string, string | null>,
+  entityId: string,
+): Record<string, string | null> {
+  const prefix = `${entityId}::`
+  const next: Record<string, string | null> = {}
+  for (const [k, v] of Object.entries(cursors)) {
+    if (!k.startsWith(prefix)) {
+      next[k] = v
+    }
+  }
+  return next
 }
 
 function uniqueEntities(entities: GraphEntity[]): GraphEntity[] {

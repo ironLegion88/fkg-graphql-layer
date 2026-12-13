@@ -14,6 +14,7 @@ from domain.models import (
     PathResult,
     SearchOptions,
     SearchResult,
+    TraversalDirection,
     TraversalOptions,
 )
 from domain.semantic_models import ClassInfo, PropertyInfo, ResourceMetadata
@@ -30,7 +31,13 @@ class GraphRepository(Protocol):
 
     async def get_neighbors(self, entity_id: str) -> list[GraphEntity]: ...
 
-    async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview: ...
+    async def get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview: ...
 
     async def get_relationships(
         self,

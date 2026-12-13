@@ -923,9 +923,17 @@ class Query:
         self,
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
+        direction: TraversalDirectionValue = TraversalDirectionValue.BOTH,
+        relations: list[str] | None = None,
+        include_inferred: bool = True,
     ) -> ExpansionPreviewType:
         with _graphql_error_boundary():
-            preview = await _graph_service(info).get_expansion_preview(str(id))
+            preview = await _graph_service(info).get_expansion_preview(
+                str(id),
+                TraversalDirection(direction.value),
+                tuple(relations or ()),
+                include_inferred,
+            )
             return _to_api_expansion_preview(preview)
 
     @strawberry.field

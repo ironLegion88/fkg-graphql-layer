@@ -336,6 +336,71 @@ async def test_get_expansion_preview_unknown_entity(graphql_context):
 
 
 @pytest.mark.asyncio
+async def test_get_expansion_preview_filtered_and_invalid_predicate(graphql_context):
+    query = """
+        query FilteredPreview(
+            $id: ID!,
+            $direction: TraversalDirection = BOTH,
+            $relations: [String!],
+            $include_inferred: Boolean = true
+        ) {
+          get_expansion_preview(
+            id: $id,
+            direction: $direction,
+            relations: $relations,
+            include_inferred: $include_inferred
+          ) {
+            entity_id
+            total_count
+            groups {
+              relation
+              direction
+              count
+            }
+          }
+        }
+    """
+    filtered = await schema.execute(
+        query,
+        variable_values={
+            "id": f"{WINE}OtherRegion",
+            "direction": "OUTGOING",
+            "relations": ["adjacentRegion"],
+            "include_inferred": False,
+        },
+        context_value=graphql_context,
+    )
+    assert filtered.errors is None
+    assert filtered.data is not None
+    assert filtered.data["get_expansion_preview"]["total_count"] == 0
+
+    with_inferred = await schema.execute(
+        query,
+        variable_values={
+            "id": f"{WINE}OtherRegion",
+            "direction": "OUTGOING",
+            "relations": ["adjacentRegion"],
+            "include_inferred": True,
+        },
+        context_value=graphql_context,
+    )
+    assert with_inferred.errors is None
+    assert with_inferred.data is not None
+    assert with_inferred.data["get_expansion_preview"]["total_count"] == 1
+
+    invalid = await schema.execute(
+        query,
+        variable_values={
+            "id": f"{WINE}DemoWine",
+            "relations": ["notATraversablePredicate"],
+        },
+        context_value=graphql_context,
+    )
+    assert invalid.errors is not None
+    assert invalid.errors[0].extensions["code"] == "INVALID_PREDICATE"
+
+
+@pytest.mark.asyncio
 async def test_search_with_query(graphql_context):
     result = await schema.execute(
         """

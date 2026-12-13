@@ -4,10 +4,12 @@ import type { ExplorerSession, GraphEntity, GraphExpansion, GraphPath, GraphRela
 import {
   applyRedo,
   applyUndo,
+  canonicalExpansionFilterKey,
   capGraphToLimits,
   collapseExpansion,
   collapseNodeExpansion,
   emptyGraph,
+  entityFilterCursorKey,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
   initialUndoRedoStack,
@@ -634,6 +636,186 @@ describe('bounded graph state', () => {
       const reRemoved = graphWorkspaceReducer(restored, { type: 'REDO' })
       expect(reRemoved.graph.entities.b).toBeUndefined()
       expect(reRemoved.pinnedNodeIds).toEqual([])
+    })
+  })
+
+  describe('cursor-per-filter state (C3)', () => {
+    it('canonicalizes filter options deterministically regardless of relation order or whitespace', () => {
+      expect(
+        canonicalExpansionFilterKey({
+          direction: 'BOTH',
+          relations: [' madeFromGrape ', 'hasMaker', 'hasMaker', ''],
+          includeInferred: true,
+        }),
+      ).toBe(canonicalExpansionFilterKey({ relations: ['hasMaker', 'madeFromGrape'] }))
+      expect(canonicalExpansionFilterKey()).toBe('{"d":"BOTH","r":[],"i":true}')
+    })
+
+    it('stores cursors independently per entity and filter and preserves lossless undo/redo', () => {
+      const meal = entity('MealType_Fasting_Meal')
+      const r1 = entity('Recipe_1')
+      const r2 = entity('Recipe_2')
+      const r3 = entity('Recipe_3')
+      const bothFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const outFilter = { direction: 'OUTGOING' as const, relations: [], includeInferred: true }
+      const bothKey = entityFilterCursorKey(meal.id, bothFilter)
+      const outKey = entityFilterCursorKey(meal.id, outFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: meal,
+        requestId: 1,
+      })
+
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: meal,
+          nodes: [r1],
+          relationships: [relationship(r1, meal, 'hasMealType')],
+          page_info: { truncated: true, next_cursor: 'cursor-both-p2' },
+        },
+        requestId: 1,
+        filterOptions: bothFilter,
+      })
+      expect(state.nextCursorByFilter[bothKey]).toBe('cursor-both-p2')
+      expect(state.nextCursorByFilter[outKey]).toBeUndefined()
+      expect(state.notice).toBe('More relationships are available for this entity.')
+
+      // Different filter does not clobber the BOTH cursor
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: meal,
+          nodes: [r2],
+          relationships: [relationship(meal, r2, 'pair')],
+          page_info: { truncated: true, next_cursor: 'cursor-out-p2' },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+      })
+      expect(state.nextCursorByFilter[bothKey]).toBe('cursor-both-p2')
+      expect(state.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+
+      // Advancing BOTH page 2 clears BOTH cursor while leaving OUTGOING intact
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 3,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: meal,
+          nodes: [r3],
+          relationships: [relationship(r3, meal, 'hasMealType')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 3,
+        filterOptions: bothFilter,
+      })
+      expect(state.nextCursorByFilter[bothKey]).toBeUndefined()
+      expect(state.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+
+      // Undo page 2 restores cursor-both-p2; redo clears it again
+      const undoneP2 = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(undoneP2.nextCursorByFilter[bothKey]).toBe('cursor-both-p2')
+      expect(undoneP2.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+
+      const redoneP2 = graphWorkspaceReducer(undoneP2, { type: 'REDO' })
+      expect(redoneP2.nextCursorByFilter[bothKey]).toBeUndefined()
+      expect(redoneP2.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+    })
+
+    it('clears cursor when visible limit is reached, preserves bucket notices, and prunes on remove/collapse', () => {
+      const a = entity('EntityA')
+      const b = entity('EntityB')
+      const n1 = entity('N1')
+      const n2 = entity('N2')
+      const keyA = entityFilterCursorKey(a.id, { direction: 'OUTGOING' })
+      const keyB = entityFilterCursorKey(b.id, { direction: 'INCOMING' })
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: a,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: a,
+          nodes: [n1],
+          relationships: [relationship(a, n1, 'relA')],
+          page_info: { truncated: true, next_cursor: 'cursor-a-1' },
+        },
+        requestId: 1,
+        filterOptions: { direction: 'OUTGOING' },
+      })
+      // Second sequential bucket (non-truncated) with preserveNotice keeps truncation notice
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: a,
+          nodes: [n2],
+          relationships: [relationship(n2, a, 'relB')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 1,
+        filterOptions: { direction: 'INCOMING' },
+        preserveNotice: true,
+      })
+      expect(state.notice).toBe('More relationships are available for this entity.')
+      expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
+
+      // Collapse latest expansion on EntityA leaves earlier OUTGOING cursor intact
+      state = graphWorkspaceReducer(state, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: n2.id })
+      expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
+
+      // Add EntityB cursor then remove EntityA -> only EntityA keys are pruned
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: b,
+        requestId: 99,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: b,
+          nodes: [n2],
+          relationships: [relationship(n2, b, 'relB')],
+          page_info: { truncated: true, next_cursor: 'cursor-b-1' },
+        },
+        requestId: 99,
+        filterOptions: { direction: 'INCOMING' },
+      })
+      state = graphWorkspaceReducer(state, { type: 'REMOVE_NODE', nodeId: a.id })
+      expect(state.nextCursorByFilter[keyA]).toBeUndefined()
+      expect(state.nextCursorByFilter[keyB]).toBe('cursor-b-1')
+
+      // Visible limit reached clears cursor
+      const cappedState = graphWorkspaceReducer(
+        state,
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: b,
+            nodes: [entity('N3'), entity('N4')],
+            relationships: [
+              relationship(b, entity('N3'), 'relC'),
+              relationship(b, entity('N4'), 'relD'),
+            ],
+            page_info: { truncated: true, next_cursor: 'cursor-b-2' },
+          },
+          requestId: state.latestRequestId,
+          filterOptions: { direction: 'INCOMING' },
+        },
+        { maxNodes: 3, maxEdges: 10 },
+      )
+      expect(cappedState.nextCursorByFilter[keyB]).toBeUndefined()
+      expect(cappedState.notice).toContain('Visible graph limit reached')
     })
   })
 })

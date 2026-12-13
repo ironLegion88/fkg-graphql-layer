@@ -151,8 +151,20 @@ class OxigraphGraphRepository:
             unique.setdefault(neighbor.id, neighbor)
         return list(unique.values())
 
-    async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
-        return await self._run_store_call(self._get_expansion_preview, entity_id)
+    async def get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview:
+        return await self._run_store_call(
+            self._get_expansion_preview,
+            entity_id,
+            direction,
+            relations,
+            include_inferred,
+        )
 
     async def get_relationships(
         self,
@@ -306,38 +318,54 @@ self, entity_id: str) -> GraphEntity | None:
         page = all_results[options.offset : options.offset + options.limit]
         return SearchResult(entities=tuple(page), total_matches=total_matches)
 
-    def _get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
+    def _get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview:
         entity_node = _parse_named_node(entity_id)
         from collections import defaultdict
-        
-        counts = defaultdict(int)
-        
-        # Outgoing
-        for quad in self._store.quads_for_pattern(entity_node, None, None, None):
-            if isinstance(quad.object, NamedNode) and isinstance(quad.predicate, NamedNode):
-                # only count traversable predicates
-                pred_name = _iri_local_name(quad.predicate.value)
-                counts[(pred_name, TraversalDirection.OUTGOING)] += 1
-                
-        # Incoming
-        for quad in self._store.quads_for_pattern(None, None, entity_node, None):
-            if isinstance(quad.subject, NamedNode) and isinstance(quad.predicate, NamedNode):
-                pred_name = _iri_local_name(quad.predicate.value)
-                counts[(pred_name, TraversalDirection.INCOMING)] += 1
-                
+
+        counts: dict[tuple[str, TraversalDirection], int] = defaultdict(int)
+
+        if direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
+            for quad in self._store.quads_for_pattern(entity_node, None, None, None):
+                if not include_inferred and quad.graph_name == INFERRED_GRAPH:
+                    continue
+                if isinstance(quad.object, NamedNode) and isinstance(quad.predicate, NamedNode):
+                    # only count traversable predicates
+                    pred_name = _iri_local_name(quad.predicate.value)
+                    counts[(pred_name, TraversalDirection.OUTGOING)] += 1
+
+        if direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
+            for quad in self._store.quads_for_pattern(None, None, entity_node, None):
+                if not include_inferred and quad.graph_name == INFERRED_GRAPH:
+                    continue
+                if isinstance(quad.subject, NamedNode) and isinstance(quad.predicate, NamedNode):
+                    pred_name = _iri_local_name(quad.predicate.value)
+                    counts[(pred_name, TraversalDirection.INCOMING)] += 1
+
         groups = []
         total = 0
         traversable_set = set(self._profile.predicates.traversable_predicates)
-        
-        for (rel, dir_), count in counts.items():
-            if rel in traversable_set:
+        allowed_relations = (
+            traversable_set & set(relations) if relations else traversable_set
+        )
+
+        for (rel, dir_), count in sorted(
+            counts.items(),
+            key=lambda item: (item[0][0], item[0][1].value),
+        ):
+            if rel in allowed_relations:
                 groups.append(PreviewGroup(relation=rel, direction=dir_, count=count))
                 total += count
-                
+
         return ExpansionPreview(
             entity_id=entity_id,
             total_count=total,
-            groups=tuple(groups)
+            groups=tuple(groups),
         )
 
     def _get_relationships(

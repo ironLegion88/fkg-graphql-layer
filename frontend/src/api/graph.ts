@@ -263,8 +263,18 @@ const getResourceMetadataQuery = `
 `
 
 const getExpansionPreviewQuery = `
-  query GetExpansionPreview($id: ID!) {
-    get_expansion_preview(id: $id) {
+  query GetExpansionPreview(
+    $id: ID!
+    $direction: TraversalDirection = BOTH
+    $relations: [String!]
+    $includeInferred: Boolean = true
+  ) {
+    get_expansion_preview(
+      id: $id
+      direction: $direction
+      relations: $relations
+      include_inferred: $includeInferred
+    ) {
       entity_id
       total_count
       groups {
@@ -468,13 +478,33 @@ export async function getResourceMetadata(iri: string): Promise<ResourceMetadata
   return response.get_resource_metadata
 }
 
+export interface PreviewFilterOptions {
+  direction?: TraversalDirection
+  relations?: readonly string[]
+  includeInferred?: boolean
+}
+
 export async function getExpansionPreview(
   id: string,
-  signal?: AbortSignal,
+  filtersOrSignal?: PreviewFilterOptions | AbortSignal,
+  signalArg?: AbortSignal,
 ): Promise<ExpansionPreview> {
+  const isSignal =
+    filtersOrSignal instanceof AbortSignal ||
+    (typeof filtersOrSignal === 'object' &&
+      filtersOrSignal !== null &&
+      'aborted' in filtersOrSignal)
+  const filters = isSignal ? undefined : filtersOrSignal
+  const signal = isSignal ? filtersOrSignal : signalArg
+  const relations = filters?.relations?.filter((r) => r.trim().length > 0)
   const response = await client.request<{ get_expansion_preview: ExpansionPreview }>({
     document: getExpansionPreviewQuery,
-    variables: { id },
+    variables: {
+      id,
+      direction: filters?.direction ?? 'BOTH',
+      relations: relations && relations.length > 0 ? relations : null,
+      includeInferred: filters?.includeInferred ?? true,
+    },
     signal,
   })
   return response.get_expansion_preview

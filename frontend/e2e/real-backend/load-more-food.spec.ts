@@ -10,15 +10,15 @@ function waitForCursorExpandGraph(page: Page, iriSuffix: string) {
           query?: string;
           variables?: {
             id?: string;
-            options?: { cursor?: string | null };
+            cursor?: string | null;
           };
         } | null;
         return Boolean(
           body?.query?.includes('ExpandGraph') &&
             typeof body.variables?.id === 'string' &&
             body.variables.id.endsWith(iriSuffix) &&
-            typeof body.variables.options?.cursor === 'string' &&
-            body.variables.options.cursor.length > 0,
+            typeof body.variables?.cursor === 'string' &&
+            body.variables.cursor.length > 0,
         );
       } catch {
         return false;

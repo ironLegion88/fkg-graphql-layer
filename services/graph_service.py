@@ -103,9 +103,28 @@ class GraphService:
         await self.get_entity(entity_id)
         return await self._repository.get_neighbors(entity_id)
 
-    async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
+    async def get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview:
         await self.get_entity(entity_id)
-        return await self._repository.get_expansion_preview(entity_id)
+        requested = [r.strip() for r in relations if r.strip()]
+        traversable = self._profile.predicates.traversable_predicates
+        for req in requested:
+            if req not in traversable:
+                raise InvalidPredicateError(
+                    f"Relation '{req}' is not a traversable predicate in the active profile"
+                )
+        normalized_relations = tuple(dict.fromkeys(requested))
+        return await self._repository.get_expansion_preview(
+            entity_id,
+            direction,
+            normalized_relations,
+            include_inferred,
+        )
 
     async def get_relationships(self, entity_id: str) -> list[GraphRelationship]:
         """Return labelled edges touching an entity in either graph direction."""
