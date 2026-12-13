@@ -11,13 +11,12 @@ The ontology is swappable. The repository ships the W3C Wine ontology as the def
 
 **In development. Not ready for use beyond local evaluation.**
 
-An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. Remediation slice 1 fixed overview drill-down, stale-closure/race graph overwrites, the 500-node / 1,000-edge cap on deep links, restored sessions, and highlighted paths, fake consistency/reasoner UI fallbacks, path hop direction/provenance, and added a real-backend Wine browser test project. The main open problems:
+An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. Remediation slice 1 fixed overview drill-down, stale-closure/race graph overwrites, the 500-node / 1,000-edge cap on deep links, restored sessions, and highlighted paths, fake consistency/reasoner UI fallbacks, path hop direction/provenance, and added a real-backend Wine browser test project. Remediation slice 2 fixed `"Load more"` cursor pagination (`C3`), the HermiT build `Store.load` call (`C6`), `previous_build_id` rollback pointers and XML entity expansion bounds (`C12`), GraphQL fragment-complexity bypass and `GQ-115` error codes/sanitization (`C8`), and `C13` contrast and modal focus traps (with real-backend Food and accessibility tests). The main open problems:
 
-- Multi-hop traversal and "Load more" cursor pagination (`C3`) are not yet fixed.
-- Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Consistency and validation status now report `"unknown"` when not computed.
-- Builds with the OWL 2 DL reasoner (`hermit` profile) fail, and no consistency check runs on `none` or `rdfs-wine-parity`.
-- There is no authentication.
-- Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project tests against a real Wine store and API.
+- Multi-hop traversal (`C3`) is not yet fixed.
+- Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Non-DL profiles (`none`, `rdfs-wine-parity`) report `"unknown"` consistency and validation status.
+- There is no authentication (`C8`).
+- Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`16` tests) tests against real temporary Wine and Food stores and API.
 
 Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
 
@@ -25,7 +24,7 @@ Details, with file and line references, are in [docs/project-status-2026-11-21.m
 
 - Python 3.11 or newer. (`pyproject.toml` says 3.10, but the code uses `typing.NotRequired` and `asyncio.timeout`. CI uses 3.12.)
 - Node.js 20.19 or newer, or 22.12 or newer.
-- Java on `PATH`, only for the three HermiT tests in `tests/test_reasoning_providers.py`.
+- Java on `PATH`, only for the five HermiT tests in `tests/test_reasoning_providers.py`.
 
 Commands below are for Windows PowerShell, run from the repository root unless stated.
 
@@ -114,7 +113,7 @@ $env:ONTOLOGY_PROFILE = "fixtures/food_profile.json"
 .\.venv\Scripts\python.exe -m uvicorn main:app --port 8000
 ```
 
-Reasoning profiles are `none`, `rdfs-wine-parity` (subclass and type closure, plus inverse and symmetric properties) and `hermit`. Use one of the first two; `hermit` builds currently fail.
+Reasoning profiles are `none`, `rdfs-wine-parity` (subclass and type closure, plus inverse and symmetric properties) and `hermit` (requires Java on `PATH`).
 
 Other operator commands:
 
@@ -123,28 +122,28 @@ Other operator commands:
 .\.venv\Scripts\python.exe -m ingestion.lifecycle --output .data\oxigraph promote <build-id>
 ```
 
-`backup`, `restore` and `rollback` also exist. `rollback` only works after a `promote`, not after a plain build.
+`backup`, `restore` and `rollback` also exist. `rollback` works after both builds and `promote` (`current.json` records `previous_build_id`).
 
 ## Tests
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 154 tests
+.\.venv\Scripts\python.exe -m pytest          # 169 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 154 unit tests (vitest)
+npm test                                      # 157 unit tests (vitest)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests
-npx playwright test --project=real-backend    # 11 real-backend Wine browser tests
-npx playwright test                           # 43 browser tests across both projects
+npx playwright test --project=real-backend    # 16 real-backend Wine and Food browser tests
+npx playwright test                           # 48 browser tests across both projects
 ```
 
 What the tests do and do not cover:
 
 - The `chromium` browser project (`32` tests) replaces the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). It does not start or call the backend.
-- The `real-backend` browser project (`11` tests under `frontend/e2e/real-backend/`) builds the Wine ontology into an OS temp directory and runs the real FastAPI + Vite servers without mocking API responses.
+- The `real-backend` browser project (`16` tests under `frontend/e2e/real-backend/`) builds the Wine and Food ontologies into OS temp directories and runs the real FastAPI + Vite servers without mocking API responses.
 - The frontend unit tests render components to static markup. They do not click, type or run effects (except pure state/session/helper unit tests).
 - CI (`.github/workflows/ci.yml`) runs ruff, pytest, the unit tests and the build. It does not run ESLint or the browser tests.
 
