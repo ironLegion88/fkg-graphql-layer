@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, TypeVar
 
 from pyoxigraph import Literal, NamedNode, Store, Variable
 
@@ -33,7 +35,21 @@ from domain.models import (
 )
 from domain.ontology_profile import OntologyPackage
 from domain.traversal import paginate_relationships
-from services.exceptions import GraphBackendError
+from services.exceptions import (
+    GraphBackendError,
+    GraphServiceError,
+    GraphTimeoutError,
+    InvalidArgumentError,
+)
+
+_T = TypeVar("_T")
+
+
+def _parse_named_node(iri: str) -> NamedNode:
+    try:
+        return NamedNode(iri)
+    except ValueError as error:
+        raise InvalidArgumentError("Invalid IRI supplied") from error
 
 RDF_TYPE = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
 RDFS_LABEL = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
@@ -100,18 +116,28 @@ class OxigraphGraphRepository:
             return self._profile.prefixes.base_iri + term
         return term
 
+    async def _run_store_call(self, fn: Callable[..., _T], *args: Any) -> _T:
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except GraphServiceError:
+            raise
+        except TimeoutError as error:
+            raise GraphTimeoutError("The graph operation timed out") from error
+        except (OSError, SyntaxError, RuntimeError) as error:
+            raise GraphBackendError("The graph backend could not complete the request") from error
+
     async def get_entity(self, entity_id: str) -> GraphEntity | None:
-        return await asyncio.to_thread(self._get_entity, entity_id)
+        return await self._run_store_call(self._get_entity, entity_id)
 
     async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]:
         if limit <= 0:
             return []
-        return await asyncio.to_thread(self._search_entities, query, limit)
+        return await self._run_store_call(self._search_entities, query, limit)
 
     async def search(self, options: SearchOptions) -> SearchResult:
         if options.limit <= 0:
             return SearchResult(entities=(), total_matches=0)
-        return await asyncio.to_thread(self._search, options)
+        return await self._run_store_call(self._search, options)
 
     async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
         relationships = await self.get_relationships(entity_id)
@@ -126,14 +152,14 @@ class OxigraphGraphRepository:
         return list(unique.values())
 
     async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
-        return await asyncio.to_thread(self._get_expansion_preview, entity_id)
+        return await self._run_store_call(self._get_expansion_preview, entity_id)
 
     async def get_relationships(
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
     ) -> list[GraphRelationship]:
-        return await asyncio.to_thread(
+        return await self._run_store_call(
             self._get_relationships,
             entity_id,
             options or TraversalOptions(),
@@ -145,7 +171,7 @@ class OxigraphGraphRepository:
         options: TraversalOptions,
         deadline: float | None = None,
     ) -> GraphExpansion:
-        return await asyncio.to_thread(self._expand_graph, entity_id, options, deadline)
+        return await self._run_store_call(self._expand_graph, entity_id, options, deadline)
 
     async def expand(self, entity_id: str, relation: str, deadline: float | None = None) -> list[GraphEntity]:
         traversable = self._profile.predicates.traversable_predicates
@@ -166,14 +192,14 @@ class OxigraphGraphRepository:
         ]
 
     async def find_shortest_path(self, source_id: str, target_id: str, options: PathOptions, deadline: float | None = None) -> PathResult:
-        return await asyncio.to_thread(self._find_shortest_path, source_id, target_id, options)
+        return await self._run_store_call(self._find_shortest_path, source_id, target_id, options)
 
     async def compare_entities(self, id_a: str, id_b: str, deadline: float | None = None) -> ComparisonResult:
-        return await asyncio.to_thread(self._compare_entities, id_a, id_b)
+        return await self._run_store_call(self._compare_entities, id_a, id_b)
 
     def _get_entity(
 self, entity_id: str) -> GraphEntity | None:
-        entity_node = NamedNode(entity_id)
+        entity_node = _parse_named_node(entity_id)
         if not any(self._store.quads_for_pattern(entity_node, None, None, None)):
             return None
         return GraphEntity(
@@ -281,7 +307,7 @@ self, entity_id: str) -> GraphEntity | None:
         return SearchResult(entities=tuple(page), total_matches=total_matches)
 
     def _get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
-        entity_node = NamedNode(entity_id)
+        entity_node = _parse_named_node(entity_id)
         from collections import defaultdict
         
         counts = defaultdict(int)
@@ -322,7 +348,7 @@ self, entity_id: str) -> GraphEntity | None:
         apply_limit: bool = True,
         deadline: float | None = None,
     ) -> list[GraphRelationship]:
-        entity_node = NamedNode(entity_id)
+        entity_node = _parse_named_node(entity_id)
         relation_names = options.relations or self._profile.predicates.traversable_predicates
         entity_cache: dict[str, GraphEntity | None] = {}
         relationships: dict[tuple[str, str, str], GraphRelationship] = {}
@@ -366,7 +392,7 @@ self, entity_id: str) -> GraphEntity | None:
 
         for relation_name in relation_names:
             predicate_iri = self._resolve_iri(relation_name)
-            predicate = NamedNode(predicate_iri)
+            predicate = _parse_named_node(predicate_iri)
             if options.direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(entity_node, predicate, None, None):
                     if deadline is not None and time.monotonic() > deadline:
@@ -437,8 +463,8 @@ self, entity_id: str) -> GraphEntity | None:
                 visited_nodes=1,
             )
 
-        source_node = NamedNode(source_id)
-        target_node = NamedNode(target_id)
+        source_node = _parse_named_node(source_id)
+        target_node = _parse_named_node(target_id)
 
         if not any(self._store.quads_for_pattern(source_node, None, None, None)):
             return PathResult(status=PathStatus.NO_PATH)
@@ -596,8 +622,8 @@ self, entity_id: str) -> GraphEntity | None:
         return GraphPath(entities=entities, relations=relations, steps=steps)
 
     def _compare_entities(self, id_a: str, id_b: str, deadline: float | None = None) -> ComparisonResult:
-        node_a = NamedNode(id_a)
-        node_b = NamedNode(id_b)
+        node_a = _parse_named_node(id_a)
+        node_b = _parse_named_node(id_b)
         
         def check_deadline():
             if deadline is not None and time.monotonic() > deadline:

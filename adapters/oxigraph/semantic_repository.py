@@ -1,8 +1,14 @@
 import asyncio
+from collections.abc import Callable
+from typing import Any, TypeVar
 
 from pyoxigraph import Literal, NamedNode, Store
 
-from adapters.oxigraph.repository import OxigraphSettings, _iri_local_name
+from adapters.oxigraph.repository import (
+    OxigraphSettings,
+    _iri_local_name,
+    _parse_named_node,
+)
 from domain.ontology_profile import OntologyPackage
 from domain.semantic_models import (
     ClassInfo,
@@ -11,6 +17,9 @@ from domain.semantic_models import (
     PropertyInfo,
     ResourceMetadata,
 )
+from services.exceptions import GraphBackendError, GraphServiceError, GraphTimeoutError
+
+_T = TypeVar("_T")
 
 RDF_TYPE = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
 RDFS_LABEL = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
@@ -50,29 +59,39 @@ class OxigraphSemanticRepository:
     def _parse_compact_iri(self, iri: str) -> CompactIRI:
         return CompactIRI.parse(iri, self._profile.prefixes.prefixes)
 
+    async def _run_store_call(self, fn: Callable[..., _T], *args: Any) -> _T:
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except GraphServiceError:
+            raise
+        except TimeoutError as error:
+            raise GraphTimeoutError("The graph operation timed out") from error
+        except (OSError, SyntaxError, RuntimeError) as error:
+            raise GraphBackendError("The graph backend could not complete the request") from error
+
     async def get_resource_metadata(self, iri: str) -> ResourceMetadata | None:
-        return await asyncio.to_thread(self._get_resource_metadata, iri)
+        return await self._run_store_call(self._get_resource_metadata, iri)
 
     async def get_class_info(self, class_iri: str) -> ClassInfo | None:
-        return await asyncio.to_thread(self._get_class_info, class_iri)
+        return await self._run_store_call(self._get_class_info, class_iri)
 
     async def get_property_info(self, property_iri: str) -> PropertyInfo | None:
-        return await asyncio.to_thread(self._get_property_info, property_iri)
+        return await self._run_store_call(self._get_property_info, property_iri)
 
     async def list_classes(self, limit: int = 100, offset: int = 0) -> list[ClassInfo]:
-        return await asyncio.to_thread(self._list_classes, limit, offset)
+        return await self._run_store_call(self._list_classes, limit, offset)
 
     async def list_properties(self, limit: int = 100, offset: int = 0) -> list[PropertyInfo]:
-        return await asyncio.to_thread(self._list_properties, limit, offset)
+        return await self._run_store_call(self._list_properties, limit, offset)
 
     async def get_class_instances(self, class_iri: str, limit: int = 50) -> list[ResourceMetadata]:
-        return await asyncio.to_thread(self._get_class_instances, class_iri, limit)
+        return await self._run_store_call(self._get_class_instances, class_iri, limit)
 
     async def get_inter_class_edges(self, class_iris: set[str], limit: int = 500) -> list[tuple[str, str, str, int]]:
-        return await asyncio.to_thread(self._get_inter_class_edges, class_iris, limit)
+        return await self._run_store_call(self._get_inter_class_edges, class_iris, limit)
 
     def _get_resource_metadata(self, iri: str) -> ResourceMetadata | None:
-        node = NamedNode(iri)
+        node = _parse_named_node(iri)
         if not any(self._store.quads_for_pattern(node, None, None, None)) and \
            not any(self._store.quads_for_pattern(None, None, node, None)):
             return None
@@ -105,7 +124,7 @@ class OxigraphSemanticRepository:
         )
 
     def _get_class_info(self, class_iri: str) -> ClassInfo | None:
-        node = NamedNode(class_iri)
+        node = _parse_named_node(class_iri)
         # Check if it's a class
         is_class = any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#Class"), None)) or \
                    any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode("http://www.w3.org/2000/01/rdf-schema#Class"), None)) or \
@@ -143,7 +162,7 @@ class OxigraphSemanticRepository:
         )
 
     def _get_property_info(self, property_iri: str) -> PropertyInfo | None:
-        node = NamedNode(property_iri)
+        node = _parse_named_node(property_iri)
         # Check if property
         types = [q.object.value for q in self._store.quads_for_pattern(node, RDF_TYPE, None, None) if isinstance(q.object, NamedNode)]
         if not any("Property" in t for t in types) and not any(self._store.quads_for_pattern(None, node, None, None)):
@@ -201,7 +220,7 @@ class OxigraphSemanticRepository:
         return props
 
     def _get_class_instances(self, class_iri: str, limit: int = 50) -> list[ResourceMetadata]:
-        class_node = NamedNode(class_iri)
+        class_node = _parse_named_node(class_iri)
         results: list[ResourceMetadata] = []
         seen_instances: set[str] = set()
         for quad in self._store.quads_for_pattern(None, RDF_TYPE, class_node, None):

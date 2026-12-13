@@ -20,7 +20,12 @@ from domain.models import (
 )
 from domain.ontology_profile import OntologyPackage
 from domain.ports import GraphRepository
-from services.exceptions import EntityNotFoundError, InvalidTraversalError
+from services.exceptions import (
+    EntityNotFoundError,
+    InvalidCursorError,
+    InvalidPredicateError,
+    InvalidTraversalError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,13 +124,20 @@ class GraphService:
         try:
             return await self._repository.expand_graph(entity_id, traversal, deadline)
         except ValueError as error:
+            if "cursor" in str(error).lower():
+                raise InvalidCursorError(str(error)) from error
             raise InvalidTraversalError(str(error)) from error
 
     async def expand(self, entity_id: str, relation: str, deadline: float | None = None) -> list[GraphEntity]:
-        if not relation.strip():
+        normalized = relation.strip()
+        if not normalized:
             return []
+        if normalized not in self._profile.predicates.traversable_predicates:
+            raise InvalidPredicateError(
+                f"Relation '{normalized}' is not a traversable predicate in the active profile"
+            )
         await self.get_entity(entity_id)
-        return await self._repository.expand(entity_id, relation.strip(), deadline)
+        return await self._repository.expand(entity_id, normalized, deadline)
 
     async def find_path(
         self,
@@ -180,7 +192,9 @@ self, region_id: str) -> list[GraphEntity]:
         traversable = self._profile.predicates.traversable_predicates
         for req in requested:
             if req not in traversable:
-                raise InvalidTraversalError(f"Relation '{req}' is not a traversable predicate in the active profile")
+                raise InvalidPredicateError(
+                    f"Relation '{req}' is not a traversable predicate in the active profile"
+                )
 
         relations = tuple(dict.fromkeys(requested))
         return replace(

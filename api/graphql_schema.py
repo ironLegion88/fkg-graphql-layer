@@ -6,16 +6,19 @@ contained behind the service and retrieval boundaries.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from enum import Enum
 from pathlib import Path
-from typing import NotRequired, TypedDict
+from typing import NoReturn, NotRequired, TypedDict
 
 import strawberry
 from graphql import GraphQLError
 from strawberry.schema.config import StrawberryConfig
-from strawberry.types import Info
+from strawberry.types import ExecutionContext, Info
 
 from api.security import GraphQLSafetyExtension
 from domain.models import (
@@ -47,10 +50,8 @@ from domain.semantic_models import (
     TypedValue,
 )
 from services.exceptions import (
-    EntityNotFoundError,
     GraphQLErrorCode,
     GraphServiceError,
-    InvalidTraversalError,
 )
 from services.graph_service import GraphService
 
@@ -608,13 +609,56 @@ def _semantic_repository(info: Info[GraphQLContext, None]) -> SemanticRepository
     return ctx["semantic_repository"]
 
 
+def _raise_graphql_error(error: Exception) -> NoReturn:
+    """Translate service, timeout, validation, and unexpected errors into coded GraphQL errors."""
+    if isinstance(error, GraphQLError):
+        if isinstance(error.extensions, dict) and "code" in error.extensions:
+            raise error
+        raise GraphQLError(
+            error.message,
+            nodes=error.nodes,
+            path=error.path,
+            extensions={
+                **(error.extensions or {}),
+                "code": GraphQLErrorCode.INVALID_ARGUMENT.value,
+            },
+        ) from error
+    if isinstance(error, GraphServiceError):
+        msg = (
+            "The graph service is unavailable"
+            if error.code == GraphQLErrorCode.INTERNAL_ERROR
+            else error.message
+        )
+        raise GraphQLError(msg, extensions={"code": error.code.value}) from None
+    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
+        raise GraphQLError(
+            "The graph operation timed out",
+            extensions={"code": GraphQLErrorCode.TIMEOUT.value},
+        ) from None
+    if isinstance(error, ValueError):
+        raise GraphQLError(
+            "Invalid request argument",
+            extensions={"code": GraphQLErrorCode.INVALID_ARGUMENT.value},
+        ) from None
+    raise GraphQLError(
+        "The graph service encountered an unexpected error",
+        extensions={"code": GraphQLErrorCode.INTERNAL_ERROR.value},
+    ) from None
+
+
+@contextmanager
+def _graphql_error_boundary() -> Iterator[None]:
+    """Ensure every resolver exception exits with a stable coded GraphQLError."""
+    try:
+        yield
+    except Exception as error:  # noqa: BLE001
+        _raise_graphql_error(error)
+
+
 async def _resolve_entity(operation: object) -> Entity:
     """Translate service errors into intentionally database-agnostic GraphQL errors."""
-    try:
+    with _graphql_error_boundary():
         entity = await operation  # type: ignore[union-attr]
-    except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
     return _to_api_entity(entity)  # type: ignore[arg-type]
 
 
@@ -628,10 +672,11 @@ class Query:
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> Wine:
-        entity = await _resolve_entity(_graph_service(info).get_wine(str(id)))
-        if not isinstance(entity, Wine):
-            raise GraphQLError("The requested entity is not a wine", extensions={"code": "NOT_FOUND"})
-        return entity
+        with _graphql_error_boundary():
+            entity = await _resolve_entity(_graph_service(info).get_wine(str(id)))
+            if not isinstance(entity, Wine):
+                raise GraphQLError("The requested entity is not a wine", extensions={"code": "NOT_FOUND"})
+            return entity
 
     @strawberry.field
     async def get_entity(
@@ -639,7 +684,8 @@ class Query:
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> Entity:
-        return await _resolve_entity(_graph_service(info).get_entity(str(id)))
+        with _graphql_error_boundary():
+            return await _resolve_entity(_graph_service(info).get_entity(str(id)))
 
     @strawberry.field
     async def search_entities(
@@ -647,12 +693,9 @@ class Query:
         info: Info[GraphQLContext, None],
         query: str,
     ) -> list[Entity]:
-        try:
+        with _graphql_error_boundary():
             entities = await _graph_service(info).search_entities(query)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [_to_api_entity(entity) for entity in entities]
+            return [_to_api_entity(entity) for entity in entities]
 
     @strawberry.field
     async def get_neighbors(
@@ -660,12 +703,9 @@ class Query:
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> list[Entity]:
-        try:
+        with _graphql_error_boundary():
             entities = await _graph_service(info).get_neighbors(str(id))
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [_to_api_entity(entity) for entity in entities]
+            return [_to_api_entity(entity) for entity in entities]
 
     @strawberry.field
     async def get_relationships(
@@ -673,12 +713,9 @@ class Query:
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> list[GraphRelationship]:
-        try:
+        with _graphql_error_boundary():
             relationships = await _graph_service(info).get_relationships(str(id))
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [_to_api_relationship(relationship) for relationship in relationships]
+            return [_to_api_relationship(relationship) for relationship in relationships]
 
     @strawberry.field
     async def expand_graph(
@@ -687,23 +724,13 @@ class Query:
         id: strawberry.ID,
         options: TraversalInput | None = None,
     ) -> GraphExpansion:
-        try:
+        with _graphql_error_boundary():
             expansion = await _graph_service(info).expand_graph(
                 str(id),
                 _to_domain_traversal(options),
-                info.context.get("deadline")
+                info.context.get("deadline"),
             )
-        except EntityNotFoundError as error:
-            raise GraphQLError(str(error), extensions={"code": "NOT_FOUND"}) from error
-        except InvalidTraversalError as error:
-            raise GraphQLError(
-                str(error),
-                extensions={"code": "INVALID_ARGUMENT"},
-            ) from error
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_expansion(expansion)
+            return _to_api_expansion(expansion)
 
     @strawberry.field
     async def expand(
@@ -712,12 +739,9 @@ class Query:
         id: strawberry.ID,
         relation: str,
     ) -> list[Entity]:
-        try:
+        with _graphql_error_boundary():
             entities = await _graph_service(info).expand(str(id), relation, info.context.get("deadline"))
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [_to_api_entity(entity) for entity in entities]
+            return [_to_api_entity(entity) for entity in entities]
 
     @strawberry.field
     async def find_path(
@@ -726,38 +750,39 @@ class Query:
         source_id: strawberry.ID,
         target_id: strawberry.ID,
     ) -> PathResult:
-        try:
-            result = await _graph_service(info).find_path(str(source_id), str(target_id), deadline=info.context.get("deadline"))
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-            
-        path = None
-        if result.path:
-            path = GraphPath(
-                entities=[_to_api_entity(e) for e in result.path.entities],
-                relations=list(result.path.relations),
-                steps=[
-                    GraphPathStep(
-                        source=_to_api_entity(step.source),
-                        target=_to_api_entity(step.target),
-                        relation=step.relation,
-                        direction=TraversalDirectionValue(step.direction.value),
-                        predicate_iri=step.predicate_iri or None,
-                        predicate_label=step.predicate_label,
-                        is_inferred=step.is_inferred,
-                        source_graph=step.source_graph,
-                        explanation_handle=step.explanation_handle,
-                    )
-                    for step in result.path.steps
-                ],
+        with _graphql_error_boundary():
+            result = await _graph_service(info).find_path(
+                str(source_id),
+                str(target_id),
+                deadline=info.context.get("deadline"),
             )
-            
-        return PathResult(
-            status=result.status.value,
-            path=path,
-            visited_nodes=result.visited_nodes
-        )
+
+            path = None
+            if result.path:
+                path = GraphPath(
+                    entities=[_to_api_entity(e) for e in result.path.entities],
+                    relations=list(result.path.relations),
+                    steps=[
+                        GraphPathStep(
+                            source=_to_api_entity(step.source),
+                            target=_to_api_entity(step.target),
+                            relation=step.relation,
+                            direction=TraversalDirectionValue(step.direction.value),
+                            predicate_iri=step.predicate_iri or None,
+                            predicate_label=step.predicate_label,
+                            is_inferred=step.is_inferred,
+                            source_graph=step.source_graph,
+                            explanation_handle=step.explanation_handle,
+                        )
+                        for step in result.path.steps
+                    ],
+                )
+
+            return PathResult(
+                status=result.status.value,
+                path=path,
+                visited_nodes=result.visited_nodes,
+            )
 
     @strawberry.field
     async def compare(
@@ -766,21 +791,21 @@ class Query:
         id_a: strawberry.ID,
         id_b: strawberry.ID,
     ) -> ComparisonResult:
-        try:
-            result = await _graph_service(info).compare_entities(str(id_a), str(id_b), info.context.get("deadline"))
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-            
-        return ComparisonResult(
-            common_types=list(result.common_types),
-            unique_types_a=list(result.unique_types_a),
-            unique_types_b=list(result.unique_types_b),
-            common_properties=list(result.common_properties),
-            unique_properties_a=list(result.unique_properties_a),
-            unique_properties_b=list(result.unique_properties_b),
-            shared_neighbors=[_to_api_entity(e) for e in result.shared_neighbors]
-        )
+        with _graphql_error_boundary():
+            result = await _graph_service(info).compare_entities(
+                str(id_a),
+                str(id_b),
+                info.context.get("deadline"),
+            )
+            return ComparisonResult(
+                common_types=list(result.common_types),
+                unique_types_a=list(result.unique_types_a),
+                unique_types_b=list(result.unique_types_b),
+                common_properties=list(result.common_properties),
+                unique_properties_a=list(result.unique_properties_a),
+                unique_properties_b=list(result.unique_properties_b),
+                shared_neighbors=[_to_api_entity(e) for e in result.shared_neighbors],
+            )
 
     @strawberry.field
     async def get_explanation(
@@ -789,54 +814,57 @@ class Query:
         handle: str,
     ) -> ExplanationResult:
         """Stub: explanation service not yet implemented."""
-        return ExplanationResult(
-            available=False,
-            proof_steps=[],
-            reasoner=None,
-            message="Explanation service is not yet available.",
-        )
+        with _graphql_error_boundary():
+            _ = info, handle
+            return ExplanationResult(
+                available=False,
+                proof_steps=[],
+                reasoner=None,
+                message="Explanation service is not yet available.",
+            )
 
     @strawberry.field
     async def get_active_profile(self, info: Info[GraphQLContext, None]) -> ActiveProfile:
-        profile = _graph_service(info).get_active_profile()
-        return ActiveProfile(
-            metadata=OntologyProfileMetadata(
-                package_id=profile.package_id,
-                version=profile.version,
-                title=profile.title,
-                description=profile.description,
-                ontology_iris=list(profile.ontology_iris),
-            ),
-            prefixes=[PrefixEntry(prefix=p, iri=i) for p, i in profile.prefixes.prefixes.items()],
-            categories=[
-                SemanticCategory(
-                    name=name,
-                    class_iris=list(cat.class_iris),
-                    color=cat.color,
-                    icon=cat.icon,
-                    label=cat.label,
-                ) for name, cat in profile.categories.items()
-            ],
-            predicates=[
-                PredicateInfo(
-                    name=p,
-                    iri=None,
-                    label=None,
-                    traversable=True,
-                    hidden=False,
-                ) for p in profile.predicates.traversable_predicates
-            ],
-            limits=ProfileLimits(
-                max_depth=profile.limits.max_depth,
-                max_nodes=profile.limits.max_nodes,
-                max_edges=profile.limits.max_edges,
-            ),
-            languages=LanguageInfo(
-                preferred_languages=list(profile.languages.preferred_languages)
-            ),
-            reasoning_profile=profile.reasoning.profile_name,
-            build_id=info.context.get("active_build_id"),
-        )
+        with _graphql_error_boundary():
+            profile = _graph_service(info).get_active_profile()
+            return ActiveProfile(
+                metadata=OntologyProfileMetadata(
+                    package_id=profile.package_id,
+                    version=profile.version,
+                    title=profile.title,
+                    description=profile.description,
+                    ontology_iris=list(profile.ontology_iris),
+                ),
+                prefixes=[PrefixEntry(prefix=p, iri=i) for p, i in profile.prefixes.prefixes.items()],
+                categories=[
+                    SemanticCategory(
+                        name=name,
+                        class_iris=list(cat.class_iris),
+                        color=cat.color,
+                        icon=cat.icon,
+                        label=cat.label,
+                    ) for name, cat in profile.categories.items()
+                ],
+                predicates=[
+                    PredicateInfo(
+                        name=p,
+                        iri=None,
+                        label=None,
+                        traversable=True,
+                        hidden=False,
+                    ) for p in profile.predicates.traversable_predicates
+                ],
+                limits=ProfileLimits(
+                    max_depth=profile.limits.max_depth,
+                    max_nodes=profile.limits.max_nodes,
+                    max_edges=profile.limits.max_edges,
+                ),
+                languages=LanguageInfo(
+                    preferred_languages=list(profile.languages.preferred_languages)
+                ),
+                reasoning_profile=profile.reasoning.profile_name,
+                build_id=info.context.get("active_build_id"),
+            )
 
     @strawberry.field
     async def get_resource_metadata(
@@ -844,12 +872,9 @@ class Query:
         info: Info[GraphQLContext, None],
         iri: str,
     ) -> ResourceMetadataType | None:
-        try:
+        with _graphql_error_boundary():
             meta = await _semantic_repository(info).get_resource_metadata(iri)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_resource_metadata(meta)
+            return _to_api_resource_metadata(meta)
 
     @strawberry.field
     async def get_class_info(
@@ -857,12 +882,9 @@ class Query:
         info: Info[GraphQLContext, None],
         iri: str,
     ) -> ClassInfoType | None:
-        try:
+        with _graphql_error_boundary():
             class_info = await _semantic_repository(info).get_class_info(iri)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_class_info(class_info)
+            return _to_api_class_info(class_info)
 
     @strawberry.field
     async def list_classes(
@@ -871,12 +893,9 @@ class Query:
         limit: int = 100,
         offset: int = 0,
     ) -> list[ClassInfoType]:
-        try:
+        with _graphql_error_boundary():
             classes = await _semantic_repository(info).list_classes(limit, offset)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [api_cls for c in classes if (api_cls := _to_api_class_info(c)) is not None]
+            return [api_cls for c in classes if (api_cls := _to_api_class_info(c)) is not None]
 
     @strawberry.field
     async def get_property_info(
@@ -884,12 +903,9 @@ class Query:
         info: Info[GraphQLContext, None],
         iri: str,
     ) -> PropertyInfoType | None:
-        try:
+        with _graphql_error_boundary():
             prop_info = await _semantic_repository(info).get_property_info(iri)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_property_info(prop_info)
+            return _to_api_property_info(prop_info)
 
     @strawberry.field
     async def list_properties(
@@ -898,12 +914,9 @@ class Query:
         limit: int = 100,
         offset: int = 0,
     ) -> list[PropertyInfoType]:
-        try:
+        with _graphql_error_boundary():
             properties = await _semantic_repository(info).list_properties(limit, offset)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return [api_prop for p in properties if (api_prop := _to_api_property_info(p)) is not None]
+            return [api_prop for p in properties if (api_prop := _to_api_property_info(p)) is not None]
 
     @strawberry.field
     async def get_expansion_preview(
@@ -911,14 +924,9 @@ class Query:
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> ExpansionPreviewType:
-        try:
+        with _graphql_error_boundary():
             preview = await _graph_service(info).get_expansion_preview(str(id))
-        except EntityNotFoundError as error:
-            raise GraphQLError(str(error), extensions={"code": "NOT_FOUND"}) from error
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_expansion_preview(preview)
+            return _to_api_expansion_preview(preview)
 
     @strawberry.field
     async def search(
@@ -926,77 +934,75 @@ class Query:
         info: Info[GraphQLContext, None],
         options: SearchInput,
     ) -> SearchResultType:
-        try:
+        with _graphql_error_boundary():
             domain_options = _to_domain_search_options(options)
             result = await _graph_service(info).search(domain_options)
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
-        return _to_api_search_result(result)
+            return _to_api_search_result(result)
 
     @strawberry.field
     async def get_build_status(
         self,
         info: Info[GraphQLContext, None],
     ) -> BuildStatusType:
-        build_id = info.context.get("active_build_id")
-        output_root = Path(os.getenv("RDF_STORE_PATH", ".data/oxigraph"))
-        metadata: dict[str, object] = {}
-        if build_id and build_id != "unknown":
-            manifest_path = output_root / "builds" / str(build_id) / "store-manifest.json"
-            if manifest_path.exists():
-                try:
-                    metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, OSError):
-                    metadata = {}
+        with _graphql_error_boundary():
+            build_id = info.context.get("active_build_id")
+            output_root = Path(os.getenv("RDF_STORE_PATH", ".data/oxigraph"))
+            metadata: dict[str, object] = {}
+            if build_id and build_id != "unknown":
+                manifest_path = output_root / "builds" / str(build_id) / "store-manifest.json"
+                if manifest_path.exists():
+                    try:
+                        metadata = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    except (json.JSONDecodeError, OSError):
+                        metadata = {}
 
-        profile = _graph_service(info).get_active_profile()
-        triple_count = int(metadata.get("triple_count") or 0)  # type: ignore[arg-type]
-        inferred_count = int(metadata.get("inferred_triple_count") or 0)  # type: ignore[arg-type]
-        status = str(metadata.get("status") or "unknown")
-        consistency = str(metadata.get("consistency") or "unknown")
-        validation_summary = str(metadata.get("validation_summary") or "unknown")
-        reasoner_status = str(metadata.get("reasoner_status") or "unknown")
-        raw_reasoner_name = metadata.get("reasoner_name") or metadata.get("reasoning_profile")
-        reasoner_name = str(raw_reasoner_name) if raw_reasoner_name else None
-        semantic_profile = str(metadata.get("semantic_profile") or profile.package_id)
-        raw_unsatisfiable = metadata.get("unsatisfiable_classes", [])
-        unsatisfiable_classes = [str(c) for c in raw_unsatisfiable] if isinstance(raw_unsatisfiable, list) else []
-        raw_unsupported = metadata.get("unsupported_constructs", [])
-        unsupported_constructs = [str(c) for c in raw_unsupported] if isinstance(raw_unsupported, list) else []
-        raw_findings = metadata.get("validation_findings", [])
-        findings = [
-            ValidationFindingType(
-                severity=str(f.get("severity", "info")),
-                message=str(f.get("message", "")),
-                focus_node=f.get("focus_node"),
-                source_shape=f.get("source_shape"),
+            profile = _graph_service(info).get_active_profile()
+            triple_count = int(metadata.get("triple_count") or 0)  # type: ignore[arg-type]
+            inferred_count = int(metadata.get("inferred_triple_count") or 0)  # type: ignore[arg-type]
+            status = str(metadata.get("status") or "unknown")
+            consistency = str(metadata.get("consistency") or "unknown")
+            validation_summary = str(metadata.get("validation_summary") or "unknown")
+            reasoner_status = str(metadata.get("reasoner_status") or "unknown")
+            raw_reasoner_name = metadata.get("reasoner_name") or metadata.get("reasoning_profile")
+            reasoner_name = str(raw_reasoner_name) if raw_reasoner_name else None
+            semantic_profile = str(metadata.get("semantic_profile") or profile.package_id)
+            raw_unsatisfiable = metadata.get("unsatisfiable_classes", [])
+            unsatisfiable_classes = [str(c) for c in raw_unsatisfiable] if isinstance(raw_unsatisfiable, list) else []
+            raw_unsupported = metadata.get("unsupported_constructs", [])
+            unsupported_constructs = [str(c) for c in raw_unsupported] if isinstance(raw_unsupported, list) else []
+            raw_findings = metadata.get("validation_findings", [])
+            findings = [
+                ValidationFindingType(
+                    severity=str(f.get("severity", "info")),
+                    message=str(f.get("message", "")),
+                    focus_node=f.get("focus_node"),
+                    source_shape=f.get("source_shape"),
+                )
+                for f in raw_findings
+                if isinstance(f, dict)
+            ] if isinstance(raw_findings, list) else []
+
+            return BuildStatusType(
+                build_id=build_id,
+                status=status,
+                consistency=consistency,
+                triple_count=triple_count,
+                inferred_count=inferred_count,
+                semantic_profile=semantic_profile,
+                reasoner_status=reasoner_status,
+                reasoner_name=reasoner_name,
+                validation_summary=validation_summary,
+                unsatisfiable_classes=unsatisfiable_classes,
+                unsupported_constructs=unsupported_constructs,
+                findings=findings,
             )
-            for f in raw_findings
-            if isinstance(f, dict)
-        ] if isinstance(raw_findings, list) else []
-
-        return BuildStatusType(
-            build_id=build_id,
-            status=status,
-            consistency=consistency,
-            triple_count=triple_count,
-            inferred_count=inferred_count,
-            semantic_profile=semantic_profile,
-            reasoner_status=reasoner_status,
-            reasoner_name=reasoner_name,
-            validation_summary=validation_summary,
-            unsatisfiable_classes=unsatisfiable_classes,
-            unsupported_constructs=unsupported_constructs,
-            findings=findings,
-        )
 
     @strawberry.field
     async def get_overview(
         self,
         info: Info[GraphQLContext, None],
     ) -> OverviewData:
-        try:
+        with _graphql_error_boundary():
             semantic_repo = _semantic_repository(info)
             profile = _graph_service(info).get_active_profile()
 
@@ -1065,9 +1071,6 @@ class Query:
                 total_instances=total_instances,
                 total_relationships=total_relationships,
             )
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
 
     @strawberry.field
     async def get_class_instances(
@@ -1076,7 +1079,7 @@ class Query:
         class_iri: str,
         limit: int = 50,
     ) -> list[OntologyEntity]:
-        try:
+        with _graphql_error_boundary():
             semantic_repo = _semantic_repository(info)
             bounded_limit = max(1, min(limit, 100))
             instances = await semantic_repo.get_class_instances(class_iri, limit=bounded_limit)
@@ -1089,12 +1092,29 @@ class Query:
                 )
                 for inst in instances
             ]
-        except GraphServiceError as error:
-            msg = "The graph service is unavailable" if error.code == GraphQLErrorCode.INTERNAL_ERROR else error.message
-            raise GraphQLError(msg, extensions={"code": error.code.value}) from None
 
 
-schema = strawberry.Schema(
+class FKGSchema(strawberry.Schema):
+    """Schema subclass ensuring all GraphQL errors include a stable error code."""
+
+    def process_errors(
+        self,
+        errors: list[GraphQLError],
+        execution_context: ExecutionContext | None = None,
+    ) -> None:
+        for err in errors:
+            exts = dict(err.extensions) if isinstance(err.extensions, dict) else {}
+            if "code" not in exts:
+                if err.original_error is None or isinstance(err.original_error, GraphQLError):
+                    exts["code"] = GraphQLErrorCode.INVALID_ARGUMENT.value
+                else:
+                    err.message = "The graph service encountered an unexpected error"
+                    exts["code"] = GraphQLErrorCode.INTERNAL_ERROR.value
+                err.extensions = exts
+        super().process_errors(errors, execution_context)
+
+
+schema = FKGSchema(
     query=Query,
     types=[
         Wine,
