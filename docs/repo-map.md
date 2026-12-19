@@ -340,7 +340,7 @@ Data files:
 
 ## 9. Documents: what to open and how far to trust it
 
-All of `docs/` together is about 10,300 lines. Open a document only for the reason given.
+All of `docs/` together is about 10,000 lines. Open a document only for the reason given.
 
 | Document | Lines | Open it for | Trust |
 |---|---:|---|---|

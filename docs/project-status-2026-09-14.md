@@ -586,17 +586,14 @@ Jobs:
 | Document | Path | Purpose |
 |---|---|---|
 | FKG Platform Expansion | `FKG.in_User_Interface_Platform_Expansion_Updated.md` | High-level system blueprint |
-| LLM Brainstorming Spec | `docs/spec_LLM_brainstorming.md` | Ontology explorer feasibility & UX |
 | Requirements | `docs/ontology-graph-explorer-requirements.md` | Formal specification (~55KB, 180+ requirements) |
 | Implementation Plan | `docs/ontology-graph-explorer-implementation-plan.md` | 4-sprint delivery plan (~53KB) |
-| Sprint 1 Agent Context | `docs/sprint-1-agent-context.md` | LLM agent implementation guide |
 | Previous Status | `docs/project-status-2026-09-10.md` | Pre-Sprint 1 baseline |
 | **Sprint 1 Report** | `docs/sprint-1-completion-report.md` | **NEW — Sprint 1 completion report** |
 | **Current Status** | `docs/project-status-2026-09-14.md` | **NEW — This document** |
 | Reasoner ADR | `docs/reasoner-adr.md` | HermiT selection decision record |
 | Deployment Model | `docs/deployment-model.md` | Read-only API + offline writer topology |
 | OWL Store Migration | `docs/owl-store-migration-*.md` | GraphDB → Oxigraph migration (3 docs) |
-| Batch Reports | `docs/batch-reports/batch-1{a..h}-report.md` | 8 batch implementation reports |
 | Renderer Benchmark | `benchmarks/` | Cytoscape vs cosmos.gl ADR |
 
 ---
