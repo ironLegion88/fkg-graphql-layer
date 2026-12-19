@@ -34,6 +34,27 @@ def materialize_semantics(
     inferred_graph: NamedNode = DEFAULT_INFERRED_GRAPH,
 ) -> int:
     """Materialize a supported semantic profile into a provenance graph."""
+    return materialize_semantics_with_consistency(
+        store, profile, inferred_graph=inferred_graph
+    )[0]
+
+
+def materialize_semantics_with_consistency(
+    store: Store,
+    profile: str,
+    *,
+    inferred_graph: NamedNode = DEFAULT_INFERRED_GRAPH,
+) -> tuple[int, str]:
+    """Materialize a profile and report the consistency it established.
+
+    Only the ``hermit`` profile checks consistency; a completed run is ``consistent``
+    (an inconsistent ontology raises). Other profiles report ``unknown``.
+    """
+    count = _materialize(store, profile, inferred_graph)
+    return count, "consistent" if profile == "hermit" else "unknown"
+
+
+def _materialize(store: Store, profile: str, inferred_graph: NamedNode) -> int:
     if profile == "none":
         return 0
     
