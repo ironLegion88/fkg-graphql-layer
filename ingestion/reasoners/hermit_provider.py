@@ -68,11 +68,17 @@ class HermitProvider(ReasoningProvider):
                 # The worker script outputs JSON even on specific errors if possible.
                 try:
                     data = json.loads(result.stdout)
+                    worker_error = data.get("error")
+                    stderr_tail = "\n".join(result.stderr.splitlines()[-20:])
+                    if worker_error and stderr_tail:
+                        diagnostics = f"{worker_error}\n{stderr_tail}"
+                    else:
+                        diagnostics = worker_error or stderr_tail or "Unknown error"
                     return ReasoningResult(
                         is_consistent=data.get("is_consistent", False),
                         unsatisfiable_classes=data.get("unsatisfiable_classes", []),
                         inferred_triples_file=None,
-                        diagnostics=result.stderr or data.get("error", "Unknown error"),
+                        diagnostics=diagnostics,
                         provider_name="HermiT",
                         build_id="pending",
                         execution_time_ms=execution_time

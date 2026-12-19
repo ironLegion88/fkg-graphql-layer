@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from pyoxigraph import BlankNode, NamedNode, Quad, RdfFormat, Store
+from pyoxigraph import BlankNode, NamedNode, Quad, RdfFormat, Store, parse
 
 RDF_TYPE = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
 RDF_FIRST = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#first")
@@ -20,6 +20,13 @@ OWL_SYMMETRIC_PROPERTY = NamedNode(
 DEFAULT_INFERRED_GRAPH = NamedNode("urn:fkg:graph:inferred")
 
 
+OWL_ONTOLOGY = NamedNode("http://www.w3.org/2002/07/owl#Ontology")
+# owlready2 saves its inference ontology under this IRI; it is a reasoner artefact, not data.
+_HERMIT_ARTEFACT_SUBJECTS = frozenset(
+    {NamedNode("http://inferrences"), NamedNode("http://inferrences/")}
+)
+
+
 def materialize_semantics(
     store: Store,
     profile: str,
@@ -27,6 +34,27 @@ def materialize_semantics(
     inferred_graph: NamedNode = DEFAULT_INFERRED_GRAPH,
 ) -> int:
     """Materialize a supported semantic profile into a provenance graph."""
+    return materialize_semantics_with_consistency(
+        store, profile, inferred_graph=inferred_graph
+    )[0]
+
+
+def materialize_semantics_with_consistency(
+    store: Store,
+    profile: str,
+    *,
+    inferred_graph: NamedNode = DEFAULT_INFERRED_GRAPH,
+) -> tuple[int, str]:
+    """Materialize a profile and report the consistency it established.
+
+    Only the ``hermit`` profile checks consistency; a completed run is ``consistent``
+    (an inconsistent ontology raises). Other profiles report ``unknown``.
+    """
+    count = _materialize(store, profile, inferred_graph)
+    return count, "consistent" if profile == "hermit" else "unknown"
+
+
+def _materialize(store: Store, profile: str, inferred_graph: NamedNode) -> int:
     if profile == "none":
         return 0
     
@@ -215,10 +243,14 @@ def _run_hermit_provider(store: Store, inferred_graph: NamedNode) -> int:
         # Store.load expects bytes, we can use safe_parse_rdf or directly load
         # Since this is internally generated, we can directly use store.load
         initial_count = len(store)
-        store.load(
-            path=output_path,
-            format=RdfFormat.N_TRIPLES,
-            base_iri=None,
-            to_graph=inferred_graph,
-        )
+        with open(output_path, "rb") as inferred_file:
+            store.extend(
+                Quad(triple.subject, triple.predicate, triple.object, inferred_graph)
+                for triple in parse(inferred_file, format=RdfFormat.N_TRIPLES)
+                if not (
+                    triple.subject in _HERMIT_ARTEFACT_SUBJECTS
+                    and triple.predicate == RDF_TYPE
+                    and triple.object == OWL_ONTOLOGY
+                )
+            )
         return len(store) - initial_count

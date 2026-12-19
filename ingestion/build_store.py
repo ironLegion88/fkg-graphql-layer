@@ -23,7 +23,7 @@ from ingestion.manifest import (
     load_source_manifest,
     resolve_sources,
 )
-from ingestion.reasoning import materialize_semantics
+from ingestion.reasoning import materialize_semantics_with_consistency
 from ingestion.security import (
     safe_parse_rdf,
     validate_source_path,
@@ -95,7 +95,7 @@ def build_store(
     temporary_directory.mkdir()
 
     try:
-        triple_count, inferred_triple_count = _load_store(
+        triple_count, inferred_triple_count, consistency = _load_store(
             temporary_directory,
             manifest_dir,
             sources,
@@ -110,6 +110,7 @@ def build_store(
             resolved_imports,
             triple_count,
             inferred_triple_count,
+            consistency,
         )
         _replace_build_directory(temporary_directory, final_directory)
         _promote(output_root, build_id, metadata["triple_count"])
@@ -148,7 +149,7 @@ def _load_store(
     sources: tuple[ResolvedRDFSource, ...],
     resolved_imports: list[ResolvedImport],
     reasoning_profile: str,
-) -> tuple[int, int]:
+) -> tuple[int, int, str]:
     store_directory = build_directory / "store"
     store = Store(store_directory)
     try:
@@ -185,11 +186,13 @@ def _load_store(
                 NamedNode(imp.target_graph),
             )
 
-        inferred_triple_count = materialize_semantics(store, reasoning_profile)
+        inferred_triple_count, consistency = materialize_semantics_with_consistency(
+            store, reasoning_profile
+        )
         store.optimize()
         store.flush()
         triple_count = len(store)
-        return triple_count, inferred_triple_count
+        return triple_count, inferred_triple_count, consistency
     finally:
         del store
         gc.collect()
@@ -203,6 +206,7 @@ def _write_build_metadata(
     resolved_imports: list[ResolvedImport],
     triple_count: int,
     inferred_triple_count: int,
+    consistency: str,
 ) -> dict[str, object]:
     metadata: dict[str, object] = {
         "created_at": datetime.now(UTC).isoformat(),
@@ -211,7 +215,7 @@ def _write_build_metadata(
         "reasoning_profile": reasoning_profile,
         "reasoner_name": reasoning_profile,
         "reasoner_status": "none" if reasoning_profile == "none" else "completed",
-        "consistency": "unknown",
+        "consistency": consistency,
         "validation_summary": "unknown",
         "triple_count": triple_count,
         "inferred_triple_count": inferred_triple_count,

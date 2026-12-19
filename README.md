@@ -14,7 +14,7 @@ The ontology is swappable. The repository ships the W3C Wine ontology as the def
 An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprint-2-completion-report.md` says it is. Remediation slice 1 fixed overview drill-down, stale-closure/race graph overwrites, the 500-node / 1,000-edge cap on deep links, restored sessions, and highlighted paths, fake consistency/reasoner UI fallbacks, path hop direction/provenance, and added a real-backend Wine browser test project. Remediation slice 2 fixed `"Load more"` cursor pagination (`C3`), the HermiT build `Store.load` call (`C6`), `previous_build_id` rollback pointers and XML entity expansion bounds (`C12`), GraphQL fragment-complexity bypass and `GQ-115` error codes/sanitization (`C8`), and `C13` contrast and modal focus traps (with real-backend Food and accessibility tests). The main open problems:
 
 - Multi-hop traversal (`C3`) is not yet fixed.
-- Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Non-DL profiles (`none`, `rdfs-wine-parity`) report `"unknown"` consistency and validation status.
+- Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Non-DL profiles (`none`, `rdfs-wine-parity`) report `"unknown"` consistency and validation status; `hermit` builds record `"consistent"` when HermiT completes.
 - There is no authentication (`C8`).
 - Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`16` tests) tests against real temporary Wine and Food stores and API.
 
@@ -22,8 +22,8 @@ Details, with file and line references, are in [docs/project-status-2026-11-21.m
 
 ## Requirements
 
-- Python 3.11 or newer. (`pyproject.toml` says 3.10, but the code uses `typing.NotRequired` and `asyncio.timeout`. CI uses 3.12.)
-- Node.js 20.19 or newer, or 22.12 or newer.
+- Python 3.11 or newer. (CI tests 3.11 and the newest supported version.)
+- Node.js 20.19 or newer, or 22.12 or newer. (CI uses Node 26.)
 - Java on `PATH`, only for the five HermiT tests in `tests/test_reasoning_providers.py`.
 
 Commands below are for Windows PowerShell, run from the repository root unless stated.
@@ -128,11 +128,11 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 170 tests
+.\.venv\Scripts\python.exe -m pytest          # 180 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 157 unit tests (vitest)
+npm test                                      # 189 unit tests (vitest)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests
@@ -145,7 +145,7 @@ What the tests do and do not cover:
 - The `chromium` browser project (`32` tests) replaces the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). It does not start or call the backend.
 - The `real-backend` browser project (`16` tests under `frontend/e2e/real-backend/`) builds the Wine and Food ontologies into OS temp directories and runs the real FastAPI + Vite servers without mocking API responses.
 - The frontend unit tests render components to static markup. They do not click, type or run effects (except pure state/session/helper unit tests).
-- CI (`.github/workflows/ci.yml`) runs ruff, pytest, the unit tests and the build. It does not run ESLint or the browser tests.
+- CI (`.github/workflows/ci.yml`) runs ruff and pytest on two Python versions (including the schema snapshot test and the HermiT tests), the unit tests (including `frontend/src/api/contract.test.ts`, which validates every GraphQL document against `docs/schema.graphql`), ESLint, the build, and both browser projects. The checks other than `e2e-chromium` are required on `main`; `e2e-chromium` is advisory.
 
 ## Layout
 
@@ -182,7 +182,7 @@ The completion reports under `docs/` record what was claimed at the time. Severa
 - Open a GitHub issue for anything non-trivial, then branch from `main` as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`.
 - Land every change through a pull request merged on GitHub with a merge commit. Do not commit to `main` directly, and do not squash or rebase-merge.
 - Use small Conventional Commits: `type(scope): subject`, with the subject at 50 characters or fewer and any body as one-line bullets.
-- Run pytest, ruff, the frontend unit tests, ESLint, the build and the real-backend browser tests before merging. CI does not run all of them.
+- Run pytest, ruff, the frontend unit tests, ESLint, the build and the real-backend browser tests before merging; CI runs all of them.
 - When a change fixes something listed as broken here or in `docs/repo-map.md`, update that text in the same change.
 
 ## Legacy GraphDB backend
