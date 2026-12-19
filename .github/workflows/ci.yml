@@ -142,7 +142,7 @@ jobs:
         env:
           JOB_NAME: ${{ github.job }}
       - name: Upload Playwright results
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: playwright-${{ github.job }}
@@ -194,7 +194,7 @@ jobs:
         env:
           JOB_NAME: ${{ github.job }}
       - name: Upload Playwright results
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: playwright-${{ github.job }}
