@@ -22,6 +22,7 @@ from scripts.convert_fkg_recipes import (
     RDFS_LABEL,
     SKOS_ALT_LABEL,
     convert_dataset,
+    main,
     mint_iri,
 )
 
@@ -322,3 +323,16 @@ async def test_converter_enforces_max_file_bytes_and_builds_store_with_manifest(
     assert len(classes) == 5
     props = await semantic_repo.list_properties()
     assert len(props) == 13
+
+
+def test_converter_requires_input_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["convert"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert exc_info.value.code == 2
+    assert "the following arguments are required: --recipes, --ingredients" in capsys.readouterr().err
