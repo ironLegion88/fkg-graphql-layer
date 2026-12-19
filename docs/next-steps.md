@@ -26,16 +26,21 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
 3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Remaining: consistency and validation reporting and explanations wait on decisions 1 and 2 below.)
 4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
 5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: authentication waits on decision 3 below; rate and size limits and the telemetry operation name remain.)
-6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
-7. **C9 and C14, inert controls and value drift:** wire or remove each dead control; align the property-kind vocabulary between API and UI.
+6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison. (Slice 3b.)
+7. **C9 and C14, inert controls and value drift:** wire or remove each dead control; align the property-kind vocabulary between API and UI. (Slice 3c.)
 8. **C4, semantic placeholders:** real kinds, asserted versus inferred types by graph, restrictions, annotations, literal values. Large; plan it separately.
-9. **CI:** add ESLint and the browser tests, widen the branch triggers.
+9. **CI:** add ESLint and the browser tests, widen the branch triggers. (Slice 3a.)
 10. **[Done in slice 2] Tests that cannot fail:** remove the `try/except: pass` patterns in `tests/test_serialization.py` and `tests/test_parser_security.py`.
 11. **Follow-ups to slice 2,** all small:
-    - Log the original cause when a resolver error becomes `INTERNAL_ERROR`. `_raise_graphql_error` (`api/graphql_schema.py:612-646`) raises `from None`, so the server log loses the traceback.
-    - Choose `INVALID_CURSOR` from the exception type, not by finding "cursor" in the message (`services/graph_service.py:146`).
-    - Record one undo step per preview confirmation. A confirmation that mixes directions pushes one history entry per direction (`frontend/src/App.tsx`, the bucket loop around line 744).
-    - Report the HermiT worker's own error message. Its diagnostics prefer stderr, where owlready2's normal banner hides that message (`ingestion/reasoners/hermit_provider.py:75`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
+    - (3a) Log the original cause when a resolver error becomes `INTERNAL_ERROR`. `_raise_graphql_error` (`api/graphql_schema.py:612-646`) raises `from None`, so the server log loses the traceback.
+    - (3a) Choose `INVALID_CURSOR` from the exception type, not by finding "cursor" in the message (`services/graph_service.py:146`).
+    - (3c) Record one undo step per preview confirmation. A confirmation that mixes directions pushes one history entry per direction (`frontend/src/App.tsx`, the bucket loop around line 744).
+    - (3a) Report the HermiT worker's own error message. Its diagnostics prefer stderr, where owlready2's normal banner hides that message (`ingestion/reasoners/hermit_provider.py:75`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
+12. **Slice 3 split (2026-12-19).** Slice 3 lands as three pull requests, after a docs pull request:
+    - 3a, the gate: item 9 and item 11 bullets 1, 2 and 4, plus stripping the HermiT artefact triple, recording build consistency, and contract checks.
+    - 3b, bounds: item 6, plus the first step of C11 (deprecate the five legacy fields without removing them) and a cap on `compare`.
+    - 3c, inert controls: item 7, item 11 bullet 3, and the first step of C10 (stop mirroring the graph into the URL).
+    - Held: C4-lite, the `App.tsx` split, the second step of C10 (including `knownIris`), the second step of C11, admission control, deleting the legacy GraphDB adapter, resolving one active build at startup and aligning the error model, pruning the mocked browser project, relevance ranking, design tokens, language selection, and the "Show instances", "Show subclasses", legend pills and GPU fallback notice controls pending a decision.
 
 ## 4. Open decisions
 
