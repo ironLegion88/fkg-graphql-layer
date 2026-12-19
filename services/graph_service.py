@@ -20,6 +20,7 @@ from domain.models import (
 )
 from domain.ontology_profile import OntologyPackage
 from domain.ports import GraphRepository
+from domain.traversal import InvalidCursorValue
 from services.exceptions import (
     EntityNotFoundError,
     InvalidCursorError,
@@ -142,9 +143,9 @@ class GraphService:
         traversal = self._normalize_traversal(options or TraversalOptions())
         try:
             return await self._repository.expand_graph(entity_id, traversal, deadline)
+        except InvalidCursorValue as error:
+            raise InvalidCursorError(str(error)) from error
         except ValueError as error:
-            if "cursor" in str(error).lower():
-                raise InvalidCursorError(str(error)) from error
             raise InvalidTraversalError(str(error)) from error
 
     async def expand(self, entity_id: str, relation: str, deadline: float | None = None) -> list[GraphEntity]:

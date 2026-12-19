@@ -17,6 +17,10 @@ from domain.models import (
 CURSOR_VERSION = 1
 
 
+class InvalidCursorValue(ValueError):
+    """Raised when a traversal cursor is malformed, stale or mismatched."""
+
+
 def paginate_relationships(
     center: GraphEntity,
     relationships: list[GraphRelationship],
@@ -40,7 +44,7 @@ def paginate_relationships(
     )
     offset = decode_cursor_offset(center.id, options)
     if offset > len(ordered):
-        raise ValueError("Graph cursor points beyond the available relationships")
+        raise InvalidCursorValue("Graph cursor points beyond the available relationships")
 
     page_relationships: list[GraphRelationship] = []
     page_nodes: dict[str, GraphEntity] = {}
@@ -97,12 +101,12 @@ def decode_cursor_offset(entity_id: str, options: TraversalOptions) -> int:
         offset = payload["o"]
         fingerprint = payload["f"]
     except (KeyError, TypeError, ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ValueError("Invalid graph cursor") from error
+        raise InvalidCursorValue("Invalid graph cursor") from error
 
     if version != CURSOR_VERSION or not isinstance(offset, int) or offset < 0:
-        raise ValueError("Invalid graph cursor")
+        raise InvalidCursorValue("Invalid graph cursor")
     if fingerprint != _cursor_fingerprint(entity_id, options):
-        raise ValueError("Graph cursor does not match this traversal")
+        raise InvalidCursorValue("Graph cursor does not match this traversal")
     return offset
 
 
