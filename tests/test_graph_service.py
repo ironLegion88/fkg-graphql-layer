@@ -5,10 +5,17 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
+from pyoxigraph import DefaultGraph, NamedNode
 
+from adapters.oxigraph.repository import OxigraphGraphRepository
 from domain.models import TraversalOptions
 from domain.ontology_profile import load_ontology_profile
-from services.exceptions import EntityNotFoundError, InvalidTraversalError
+from services.exceptions import (
+    EntityNotFoundError,
+    GraphQLErrorCode,
+    InvalidCursorError,
+    InvalidTraversalError,
+)
 from services.graph_service import GraphService, GraphServiceLimits
 from tests.fakes import FakeGraphRepository, wine_graph_fixture
 
@@ -134,3 +141,41 @@ async def test_invalid_traversal_is_rejected_by_service(service: GraphService) -
 
     with pytest.raises(InvalidTraversalError, match="Invalid graph cursor"):
         await service.expand_graph("wine:demo", TraversalOptions(cursor="invalid"))
+
+
+async def test_value_error_mentioning_cursor_is_not_an_invalid_cursor(
+    repository: FakeGraphRepository,
+    profile,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fail(*args, **kwargs):
+        raise ValueError("relation 'cursor_x' is not allowed")
+
+    monkeypatch.setattr(repository, "expand_graph", fail)
+    service = GraphService(repository, profile)
+
+    with pytest.raises(InvalidTraversalError) as exc_info:
+        await service.expand_graph("wine:demo", TraversalOptions())
+
+    assert exc_info.value.code == GraphQLErrorCode.INVALID_ARGUMENT
+
+
+async def test_tampered_cursor_on_the_real_store_is_an_invalid_cursor(profile) -> None:
+    from pyoxigraph import Quad, Store
+
+    store = Store()
+    ns = "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#"
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    for name in ("A", "B", "C"):
+        store.add(Quad(NamedNode(ns + name), rdf_type, NamedNode(ns + "Winery"), DefaultGraph()))
+    for target in ("B", "C"):
+        store.add(
+            Quad(NamedNode(ns + "A"), NamedNode(ns + "locatedIn"), NamedNode(ns + target), DefaultGraph())
+        )
+    repo = OxigraphGraphRepository(profile, store=store)
+    service = GraphService(repo, profile)
+
+    with pytest.raises(InvalidCursorError) as exc_info:
+        await service.expand_graph(ns + "A", TraversalOptions(cursor="invalid"))
+
+    assert exc_info.value.code == GraphQLErrorCode.INVALID_CURSOR
