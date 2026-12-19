@@ -24,7 +24,7 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (170 tests)
+├── tests/                  pytest (172 tests)
 ├── frontend/               React 19 + TypeScript + Vite explorer (vitest 157, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
@@ -254,7 +254,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (170 in total), so parametrised cases count separately.
+Counts are collected test items (172 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -281,7 +281,7 @@ Counts are collected test items (170 in total), so parametrised cases count sepa
 | `test_reasoning_providers.py` | 5 | Real HermiT; needs `java` on PATH |
 | `test_store_lifecycle.py` | 2 | Lifecycle functions on fake build directories |
 | `test_ontology_profile.py` | 5 | Profile and spike manifest loading |
-| `test_convert_fkg_recipes.py` | 3 | Deterministic FKG recipe converter and `tmp_path` build |
+| `test_convert_fkg_recipes.py` | 5 | Deterministic FKG recipe converter and `tmp_path` build |
 | `test_repository_factory.py` | 6 | Backend selection |
 | `test_backend_comparison.py` | 2 | Pure comparison helpers |
 | `test_semantic_models.py` | 4 | Dataclasses |
@@ -354,7 +354,7 @@ All of `docs/` together is about 10,000 lines. Open a document only for the reas
 | `docs/sprint-2-completion-report.md`, `docs/sprint-1-completion-report.md` | 95, 449 | What was claimed | Do not treat as status |
 | `docs/project-status-2026-09-10.md`, `-09-14.md` | 557, 720 | Earlier snapshots | Superseded |
 | `docs/reasoner-adr.md`, `docs/adr/0001-dual-graph-renderer.md` | 39, 84 | Why HermiT; why Cytoscape plus cosmos.gl | Decisions |
-| `docs/deployment-model.md` | 56 | Process model for the embedded store | Partly inaccurate on rollback |
+| `docs/deployment-model.md` | 56 | Process model for the embedded store | Corrected 2026-12-19 (store path, restart cost, multi-worker builds) |
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 190 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |

@@ -9,7 +9,7 @@
 
 ## 1. Purpose and Scope
 
-Evaluate whether the Indian recipe and ingredient JSONL data from `D:\Ashoka\Summer 2026\Food Computing Lab\Web-App-for-FKG.in` forms a useful knowledge graph for this explorer, measure ingestion and query performance at `241,805` triples (`[E]`; `~66x` the `3,648`-quad default Wine store `[R]` and `~14.9x` the `16,263`-triple synthetic Food fixture `[R]`), observe known defects (`C1`, `C3`, `C4`, `C5`, `C7`, `C9`, `C11`, `C14`) under real scale, and outline integration options without committing raw recipe data or making cross-repo architectural decisions.
+Evaluate whether the Indian recipe and ingredient JSONL data from the upstream repository `fkg-india/Web-App-for-FKG.in` forms a useful knowledge graph for this explorer, measure ingestion and query performance at `241,805` triples (`[E]`; `~66x` the `3,648`-quad default Wine store `[R]` and `~14.9x` the `16,263`-triple synthetic Food fixture `[R]`), observe known defects (`C1`, `C3`, `C4`, `C5`, `C7`, `C9`, `C11`, `C14`) under real scale, and outline integration options without committing raw recipe data or making cross-repo architectural decisions.
 
 ---
 

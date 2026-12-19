@@ -32,12 +32,6 @@ PREFIXES: dict[str, str] = {
 
 MAX_PART_BYTES = 45 * 1024 * 1024
 
-DEFAULT_RECIPES_PATH = Path(
-    r"D:\Ashoka\Summer 2026\Food Computing Lab\Web-App-for-FKG.in\data\recipes.jsonl"
-)
-DEFAULT_INGREDIENTS_PATH = Path(
-    r"D:\Ashoka\Summer 2026\Food Computing Lab\Web-App-for-FKG.in\data\ingredients.jsonl"
-)
 DEFAULT_OUTPUT_DIR = Path(".data/fkg-spike/rdf")
 
 RDF_TYPE = NamedNode(f"{RDF_NS}type")
@@ -754,10 +748,27 @@ def convert_dataset(
     )
 
 
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"no such file: {path}")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--recipes", type=Path, default=DEFAULT_RECIPES_PATH)
-    parser.add_argument("--ingredients", type=Path, default=DEFAULT_INGREDIENTS_PATH)
+    parser.add_argument(
+        "--recipes",
+        type=_existing_file,
+        required=True,
+        help="recipes JSONL (data/recipes.jsonl in fkg-india/Web-App-for-FKG.in)",
+    )
+    parser.add_argument(
+        "--ingredients",
+        type=_existing_file,
+        required=True,
+        help="ingredients JSONL (data/ingredients.jsonl in fkg-india/Web-App-for-FKG.in)",
+    )
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--max-file-bytes", type=int, default=MAX_PART_BYTES)
     args = parser.parse_args()

@@ -4,7 +4,7 @@ This document defines the supported deployment model for the Ontology Graph Expl
 
 ## Store Directory Ownership
 
-The underlying PyOxigraph RDF store (`.data/oxigraph/store`) is embedded and accesses local files directly. To prevent corruption and ensure deterministic reads:
+The underlying PyOxigraph RDF store (the active build's store, `.data/oxigraph/builds/<build_id>/store`, selected by `.data/oxigraph/current.json`) is embedded and accesses local files directly. To prevent corruption and ensure deterministic reads:
 
 - **Single Writer Topology**: Only ONE process may ever open the PyOxigraph store in writer mode. In our architecture, **no runtime process opens the store in writer mode**. Writing happens strictly during the offline ingestion/build pipeline (`python -m ingestion.build_store`).
 - **Read-Only Reader Topology**: The FastAPI application processes MUST open the store in strictly read-only mode.
@@ -25,14 +25,14 @@ All readers MUST ensure they mount the `.data/oxigraph` volume with appropriate 
 
 For the FastAPI entry point (`main.py`):
 
-1. **Process Model**: The application is deployed via ASGI servers (e.g., Uvicorn/Gunicorn). Multi-process (worker) scaling is fully supported because the underlying PyOxigraph adapter opens the store in read-only mode.
+1. **Process Model**: The application is deployed via ASGI servers (e.g., Uvicorn/Gunicorn). Multi-process (worker) scaling is supported because the underlying PyOxigraph adapter opens the store in read-only mode. Each worker opens the build named in `current.json` when it starts, so after a promotion workers can serve different builds until all of them restart, and `/health/readiness` reports the pointer file rather than the build a worker has open.
 2. **Stateless Middleware**: The `TelemetryMiddleware` logs JSON securely to standard output, which is then captured by an external aggregator (e.g., FluentBit, Datadog).
 3. **Availability / Swaps**: Promoting a new ontology build updates `current.json`. To fully migrate existing connections, a rolling restart of the ASGI workers is recommended, though new worker spawns will automatically pick up the new build ID.
 
 ## Recovery Objectives
 
-- **Recovery Point Objective (RPO)**: Controlled strictly by the ingestion and build cycle. Backups are point-in-time archives (zip/tar) of the immutable build directories. A rollback via `lifecycle.py rollback` takes milliseconds.
-- **Recovery Time Objective (RTO)**: Sub-second recovery is achievable via atomic pointer swaps (modifying `current.json`). If the active build corrupts, an operator can immediately promote a known-good backup.
+- **Recovery Point Objective (RPO)**: Controlled strictly by the ingestion and build cycle. Backups are point-in-time archives (zip/tar) of the immutable build directories. Writing the pointer in a rollback via `lifecycle.py rollback` takes milliseconds; a running API keeps serving the build it opened at startup, so the rollback takes effect once each API process restarts.
+- **Recovery Time Objective (RTO)**: The pointer swap itself (modifying `current.json`) is immediate, but a running API keeps serving the build it opened at startup. Serving another build needs each API process restarted, measured at 1.6-2.8 s per process on the recipe store. If the active build corrupts, an operator can promote a known-good backup at once, and the API serves it after the restart described above.
 
 ## Lifecycle Commands
 
