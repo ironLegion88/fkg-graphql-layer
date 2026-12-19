@@ -748,17 +748,24 @@ def convert_dataset(
     )
 
 
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"no such file: {path}")
+    return path
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--recipes",
-        type=Path,
+        type=_existing_file,
         required=True,
         help="recipes JSONL (data/recipes.jsonl in fkg-india/Web-App-for-FKG.in)",
     )
     parser.add_argument(
         "--ingredients",
-        type=Path,
+        type=_existing_file,
         required=True,
         help="ingredients JSONL (data/ingredients.jsonl in fkg-india/Web-App-for-FKG.in)",
     )
