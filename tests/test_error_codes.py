@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,7 +18,7 @@ from api.security import GraphQLSafetyExtension
 from domain.ontology_profile import load_ontology_profile
 from ingestion.build_store import build_store
 from main import app
-from services.exceptions import GraphQLErrorCode
+from services.exceptions import GraphBackendError, GraphQLErrorCode
 from services.graph_service import GraphService
 from tests.fakes import FakeGraphRepository
 from tests.shared.graphql_fixtures import GQ_115_ERROR_CODES
@@ -545,3 +546,56 @@ async def test_http_not_found_and_validation_coercion_error_codes(
         assert bad_enum_resp.status_code == 200
         bad_enum_err = bad_enum_resp.json()["errors"][0]
         assert bad_enum_err.get("extensions", {}).get("code") == "INVALID_ARGUMENT"
+
+
+class _RaisingRepository(FakeGraphRepository):
+    def __init__(self, error: Exception) -> None:
+        super().__init__([], [])
+        self._error = error
+
+    async def get_entity(self, entity_id: str):
+        raise self._error
+
+
+async def _execute_get_entity(error: Exception):
+    service = GraphService(_RaisingRepository(error), load_ontology_profile())
+    return await schema.execute(
+        '{ get_entity(id: "x") { id } }',
+        context_value={"graph_service": service, "role": "operator"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_unexpected_error_logs_its_cause(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.ERROR):
+        result = await _execute_get_entity(RuntimeError("boom"))
+
+    assert result.errors is not None
+    assert result.errors[0].extensions["code"] == "INTERNAL_ERROR"
+    assert any(
+        record.exc_info is not None and record.exc_info[0] is RuntimeError
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_backend_error_logs_the_store_failure(caplog: pytest.LogCaptureFixture) -> None:
+    try:
+        try:
+            raise RuntimeError("store failed")
+        except RuntimeError as cause:
+            raise GraphBackendError("The graph backend could not complete the request") from cause
+    except GraphBackendError as backend_error:
+        error = backend_error
+
+    with caplog.at_level(logging.ERROR):
+        result = await _execute_get_entity(error)
+
+    assert result.errors is not None
+    assert result.errors[0].extensions["code"] == "INTERNAL_ERROR"
+    assert any(
+        record.exc_info is not None
+        and record.exc_info[1] is error
+        and isinstance(record.exc_info[1].__cause__, RuntimeError)
+        for record in caplog.records
+    )
