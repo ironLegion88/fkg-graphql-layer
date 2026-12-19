@@ -1,7 +1,7 @@
 # Repository Map
 
-- **Verified against:** `fix/7-remediation-slice-2` (remediation slice 2, branched from `main` at `9d39051`, updating the prior `fix/5-remediation-slice-1` baseline).
-- **Purpose:** let a reader find the right file without opening the wrong ones. Start at `AGENTS.md` in the repo root; come here for detail.
+- **Verified against:** `main` at `6efdb38` (remediation slice 2 merged), 2026-12-19.
+- **Purpose:** let a reader find the right file without opening the wrong ones. Start at `README.md` in the repo root; come here for detail.
 
 Line counts and line anchors were read from the code at that commit. They drift. If an anchor is off, search for the symbol name. When the map and the code disagree, the code is right; please correct the map.
 
@@ -27,7 +27,6 @@ graphql_layer/
 ├── tests/                  pytest (170 tests)
 ├── frontend/               React 19 + TypeScript + Vite explorer (vitest 157, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
-├── AGENTS.md, CLAUDE.md    Agent entry point (CLAUDE.md only imports AGENTS.md)
 ├── README.md               Human quick start and honest status
 ├── vendor/food.rdf         Vendored W3C food ontology imported by wine.rdf
 ├── wine.rdf, wine-labels.ttl, pizza.owl     Source ontologies
@@ -341,7 +340,7 @@ Data files:
 
 ## 9. Documents: what to open and how far to trust it
 
-All of `docs/` together is about 13,000 lines. Open a document only for the reason given.
+All of `docs/` together is about 10,300 lines. Open a document only for the reason given.
 
 | Document | Lines | Open it for | Trust |
 |---|---:|---|---|
@@ -352,18 +351,14 @@ All of `docs/` together is about 13,000 lines. Open a document only for the reas
 | `docs/sprint-3-implementation-plan.md` | 209 | Planned Ontodia prototype | Plan; several paths in it do not exist |
 | `docs/ontology-graph-explorer-implementation-plan.md` | 1395 | Long-range phase plan | Plan |
 | `docs/sprint2-gap-analysis.md` | 483 | An earlier Sprint 2 defect list, kept as a record | Superseded. Mostly right; its banner and the status report (section 4) list the corrections |
-| `docs/sprint-2-agent-context.md` | 1124 | History of what each batch changed | Many claims are wrong; status table self-contradictory |
 | `docs/sprint-2-completion-report.md`, `docs/sprint-1-completion-report.md` | 95, 449 | What was claimed | Do not treat as status |
-| `docs/batch-reports/batch-*.md` (20 files) | 21–217 each | What a batch claimed to deliver | Claims; several list tests that do not exist |
 | `docs/project-status-2026-09-10.md`, `-09-14.md` | 557, 720 | Earlier snapshots | Superseded |
 | `docs/reasoner-adr.md`, `docs/adr/0001-dual-graph-renderer.md` | 39, 84 | Why HermiT; why Cytoscape plus cosmos.gl | Decisions |
 | `docs/deployment-model.md` | 56 | Process model for the embedded store | Partly inaccurate on rollback |
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
-| `README.md` | 189 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |
-| `AGENTS.md` | 181 | Commands, conventions, git rules, the five-role workflow, traps | Maintained; see its rules for removing fixed traps |
-| `docs/next-steps.md` | 112 | Work under way, parked owner decisions, long-run objectives | Maintained by whoever lands work |
-| `docs/next-agent-prompt.md` | 78 | The brief for the session after 2026-11-28 | One-off; delete when its three tasks are done |
+| `README.md` | 190 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |
+| `docs/next-steps.md` | 112 | Work landed, remediation still to do, parked owner decisions, long-run objectives | Maintained by whoever lands work |
 | `docs/spikes/2026-12-07-fkg-recipes.md` | 144 | Recipe spike mapping, executed latencies, and live defect findings | Code- and run-verified on 2026-12-07 |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 
@@ -373,11 +368,6 @@ Requirement-ID prefixes: `PG` goals, `UW` user workflows, `AR` architecture, `OP
 
 ## 10. Branches
 
-| Branch | State |
-|---|---|
-| `main` | Integration branch; holds the Sprint 1 and Sprint 2 codebase (`sprint-2/cytoscape` merged into `main` and deleted) |
-| `sprint-1/core-platform`, `sprint-2/gap-remediation` | Earlier Sprint 1 and Sprint 2 baselines; content fully contained in `main` |
-| `batch-2a/…` to `batch-2h/…`, `feat/*` | Merged batch branches |
-| `secure_imports_parsing`, `paths_comparison_error_codes`, `store_operations_observability`, `frontend_contracts_ci` | Empty leftovers from `git worktree add` |
+`main` is the integration branch and the only long-lived branch. Work lands on it through pull requests from short-lived `feat/…`, `fix/…`, `docs/…` and `chore/…` branches, which are deleted after they merge.
 
-Four `feat/*` branches are checked out in worktrees under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/`. Inspect other branches with `git log`, `git diff` and `git show`; do not switch.
+The Sprint 1 and Sprint 2 sprint, batch and feature branches were deleted on 2026-12-19. All of their commits are reachable from `main`; the merge commits in its history name each one.
