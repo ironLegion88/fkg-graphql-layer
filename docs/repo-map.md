@@ -24,15 +24,15 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (170 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 157, Playwright 32 mocked + 16 real-backend)
+├── tests/                  pytest (180 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 189, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── vendor/food.rdf         Vendored W3C food ontology imported by wine.rdf
 ├── wine.rdf, wine-labels.ttl, pizza.owl     Source ontologies
 ├── wine.yaml, wine-with-labels.yaml, GRAPHDB_SETUP.md   Legacy GraphDB endpoint setup
 ├── .gitattributes             LF line-ending rules for *.rdf, *.ttl, *.owl
-├── .github/workflows/ci.yml   The only CI workflow
+├── .github/workflows/ci.yml   The only CI workflow: backend (Python 3.11 and newest), frontend unit, lint and build, and both Playwright projects as separate jobs
 └── .data/                  (gitignored) built stores: .data/oxigraph/builds/<id>/, current.json
 ```
 
@@ -254,7 +254,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (170 in total), so parametrised cases count separately.
+Counts are collected test items (180 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -265,10 +265,10 @@ Counts are collected test items (170 in total), so parametrised cases count sepa
 | `test_semantic_graphql.py` | 16 | Real repositories through GraphQL |
 | `test_relationship_provenance.py` | 5 | Mostly real repository through GraphQL |
 | `test_graphql_schema.py` | 8 | `FakeGraphRepository` (`tests/fakes.py`) |
-| `test_graph_service.py` | 9 | `FakeGraphRepository` |
+| `test_graph_service.py` | 11 | `FakeGraphRepository` |
 | `test_paths_comparisons.py` | 2 | `FakeGraphRepository` only |
 | `test_graphql_safety.py` | 6 | Fake service; role injected into the context; DAG/cycle fragment guards |
-| `test_error_codes.py` | 13 | Mixed (boundary & schema error code classification) |
+| `test_error_codes.py` | 15 | Mixed (boundary & schema error code classification) |
 | `test_exceptions.py` | 4 | Exception classes |
 | `test_main.py` | 4 | FastAPI app; one real end-to-end build |
 | `test_telemetry.py` | 3 | A separate small FastAPI app |
@@ -279,6 +279,8 @@ Counts are collected test items (170 in total), so parametrised cases count sepa
 | `test_additional_fixtures.py` | 3 | Fixture well-formedness |
 | `test_reasoning.py` | 3 | `rdfs-wine-parity`, `none` |
 | `test_reasoning_providers.py` | 5 | Real HermiT; needs `java` on PATH |
+| `test_hermit_diagnostics.py` | 5 | HermiT worker message, artefact triple and recorded consistency, with the worker faked (no Java) |
+| `test_schema_snapshot.py` | 1 | `docs/schema.graphql` equals `schema.as_str()` |
 | `test_store_lifecycle.py` | 2 | Lifecycle functions on fake build directories |
 | `test_ontology_profile.py` | 5 | Profile and spike manifest loading |
 | `test_convert_fkg_recipes.py` | 3 | Deterministic FKG recipe converter and `tmp_path` build |
@@ -290,9 +292,11 @@ Counts are collected test items (170 in total), so parametrised cases count sepa
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
 
-### Frontend unit tests (vitest, 157 tests in 18 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 189 tests in 19 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts` with 21 tests, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
+
+`src/api/contract.test.ts` checks every document exported as `graphDocuments` from `src/api/graph.ts` against `docs/schema.graphql` and executes it against the mock responses in `src/testing/mockGraphQL.ts`, which `e2e/fixtures/mockApi.ts` also serves to the `chromium` project. A passing run says the mocks match the SDL; it says nothing about the backend.
 
 ### Browser tests (`frontend/e2e/`, Playwright, 48 tests across 2 projects)
 
