@@ -36,7 +36,7 @@ graphql_layer/
 └── .data/                  (gitignored) built stores: .data/oxigraph/builds/<id>/, current.json
 ```
 
-Not in git and not to be committed: `.venv/`, `.data/`, `frontend/node_modules/`, `frontend/dist/`, `api.ps1` (contains a secret; do not read or print it).
+Not in git and not to be committed: `.venv/`, `.data/`, `frontend/node_modules/`, `frontend/dist/`, `api.ps1` (local secrets).
 
 ---
 
@@ -358,7 +358,7 @@ All of `docs/` together is about 10,300 lines. Open a document only for the reas
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 190 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |
-| `docs/next-steps.md` | 112 | Work landed, remediation still to do, parked owner decisions, long-run objectives | Maintained by whoever lands work |
+| `docs/next-steps.md` | 111 | Milestones, merge policy, remediation still to do, open decisions, long-run objectives | Updated as work lands |
 | `docs/spikes/2026-12-07-fkg-recipes.md` | 144 | Recipe spike mapping, executed latencies, and live defect findings | Code- and run-verified on 2026-12-07 |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 
