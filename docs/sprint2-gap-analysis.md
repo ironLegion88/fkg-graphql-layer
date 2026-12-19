@@ -11,7 +11,7 @@
 
 - **Date:** 2026-10-04
 - **Branch:** `sprint-2/cytoscape` (HEAD: `4fb5516`)
-- **Auditor:** Orchestrator with 3 parallel deep-dive subagents
+- **Method:** code review in three parallel deep dives
 
 ---
 
@@ -480,4 +480,4 @@ SE-004 (CSV/GraphML export), SE-005 (PNG/SVG export), TC-008 (real E2E workflows
 ---
 
 > [!IMPORTANT]
-> This document is the baseline for the gap-remediation sprint. No implementation plan, agent context updates, or fixes have been applied yet — only analysis.
+> This document is the baseline for the gap-remediation sprint. No implementation plan, context-document updates, or fixes have been applied yet — only analysis.

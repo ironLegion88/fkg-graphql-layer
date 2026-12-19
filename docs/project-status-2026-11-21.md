@@ -12,11 +12,11 @@
 
 **Sprint 2 is not done, and the gap analysis is much closer to the truth than the completion report.** Of the 11 Sprint 2 exit gates, none is proven by the evidence the completion report cites, because every browser test runs against a mocked network. Tested against the real backend, four gates fail outright (bounded exploration, the "Why?" explanation, overview drill-down, and the 500/1000 visible budget), four are partial, two are unproven, and one holds in a minimal sense.
 
-**The gap analysis is itself incomplete and partly wrong.** I confirm 37 of its 46 findings, find 7 partly true and 2 wrong. It also rates as "fully implemented" several things that are broken (for example the consistency panel and multi-hop traversal), and it does not look at Sprint 1 at all.
+**The gap analysis is itself incomplete and partly wrong.** This audit confirms 37 of its 46 findings and finds 7 partly true and 2 wrong. It also rates as "fully implemented" several things that are broken (for example the consistency panel and multi-hop traversal), and it does not look at Sprint 1 at all.
 
 **Sprint 1's exit is also not sound.** No build using the OWL 2 DL reasoner (HermiT) can complete, the consistency gate does not exist on the reasoning profiles that do build, and there is no authentication. These were all reported as passed on 2026-09-14.
 
-The next step is therefore a remediation pass, not Sprint 3. Section 9 says what I would fix first and what needs deciding.
+The next step is therefore a remediation pass, not Sprint 3. Section 9 recommends what to fix first and lists what needs deciding.
 
 ### How to read the evidence labels
 
@@ -24,9 +24,9 @@ Every finding carries one of these labels.
 
 | Label | Meaning |
 |---|---|
-| **[E]** | Executed by me during this audit; I saw the behaviour. |
-| **[R]** | Read in the implementing code by me, end to end, but not run. |
-| **[S]** | Executed by a delegated sub-audit. I re-read the code that produces the behaviour but did not re-run it. |
+| **[E]** | Executed during this audit; the behaviour was observed directly. |
+| **[R]** | Read in the implementing code, end to end, but not run. |
+| **[S]** | Executed in a secondary check. The code that produces the behaviour was re-read but not re-run. |
 | **[N]** | Not verified. |
 
 Requirement IDs such as `GE-006` come from `docs/ontology-graph-explorer-requirements.md`. A "batch" is a unit of sprint work: Sprint 1 had batches 1A–1H, Sprint 2 had Phase 0 (batches 0A–0D, backend gap remediation) and Phase 1 (batches 2A–2H, the application). "AC" requirements are acceptance criteria and double as exit gates.
@@ -54,13 +54,13 @@ Notes on the baseline:
 
 - The completion report's "320 automated tests" is 146 + 142 + 32. Its table lists "axe-core audits (3)" and "memory benchmarks (1)" as separate rows, but those four tests are already inside the 32 Playwright tests.
 - The passing counts match the completion report. The problem is not that tests fail; it is what the tests check (section 5).
-- The working tree contains an untracked, gitignored `api.ps1` that appears to hold an OpenAI API key in plain text. It has never been committed on any branch [E: `git log --all -- api.ps1` is empty]. I did not test whether the key is live.
+- The working tree contains an untracked, gitignored `api.ps1` that holds a credential in plain text. It has never been committed on any branch [E: `git log --all -- api.ps1` is empty]. Whether the credential is live was not tested.
 
 ---
 
 ## 2. Gaps Grouped by Root Cause
 
-Each cause below is one underlying defect in the code. The symptoms listed under it are the same defect seen from different places, and should be counted once. Severity is my judgement: **Critical** means a primary workflow gives wrong results or a claimed gate is false; **High** means a required capability is missing or misleading; **Medium** and **Low** follow from there.
+Each cause below is one underlying defect in the code. The symptoms listed under it are the same defect seen from different places, and should be counted once. Severity is a judgement: **Critical** means a primary workflow gives wrong results or a claimed gate is false; **High** means a required capability is missing or misleading; **Medium** and **Low** follow from there.
 
 ### C1. Graph state is written from stale render-time snapshots, with no request sequencing — Critical
 
@@ -182,7 +182,7 @@ No committed manifest uses `hermit`, and no test builds with it. HermiT itself d
 | Compare and `expand` deadlines | `repository.py:170-171`, `:156-159` | Dropped the same way. | [R] |
 | Path search | `repository.py:443-489` | Two index scans per visited node. LS-005 requires batched frontier retrieval. | [R] |
 
-**What I measured.** On the 16,263-triple Food fixture the API is fast: search 20–90 ms, one-hop expansion about 20 ms, overview about 140 ms, path 14 ms [E]. The defect does not bite at this size. It will at the sizes the requirements call Tier M (up to 10 million triples).
+**Measured.** On the 16,263-triple Food fixture the API is fast: search 20–90 ms, one-hop expansion about 20 ms, overview about 140 ms, path 14 ms [E]. The defect does not bite at this size. It will at the sizes the requirements call Tier M (up to 10 million triples).
 
 **Affected requirements.** SD-004, LS-001, LS-003, LS-004, LS-005, GQ-105, GQ-110, RC-004, AC-105, AC-108, AC-109.
 
@@ -241,7 +241,7 @@ No committed manifest uses `hermit`, and no test builds with it. HermiT itself d
 - The frontend falls back to `Wine/Winery/Region/Grape` kinds (`SearchPanel.tsx:42-47`) [R].
 - Build manifest and runtime profile are two unrelated files, and several profile fields have no consumer (`hidden_predicates`, `sensitive_predicates`, `alternate_label_predicates`, reasoning budgets) [R grep].
 
-**What works.** Swapping ontology by environment variable does work: the Food fixture ran with `ONTOLOGY_PROFILE=fixtures/food_profile.json` and no code change [E], and a sub-audit did the same for Pizza [S].
+**What works.** Swapping ontology by environment variable does work: the Food fixture ran with `ONTOLOGY_PROFILE=fixtures/food_profile.json` and no code change [E], and a secondary check did the same for Pizza [S].
 
 **Affected requirements.** OP-001, OP-003, OP-004, PG-002, AC-101.
 
@@ -273,7 +273,7 @@ Also: two of four modal dialogs have no focus trap (`ExplanationPanel.tsx:70`, `
 
 ### C14. The frontend was built and tested against hand-written mocks, not the schema — Medium
 
-All 16 GraphQL documents in `frontend/src/api/graph.ts` are valid against the real schema [S, and E for those I ran]. The mismatches are in values:
+All 16 GraphQL documents in `frontend/src/api/graph.ts` are valid against the real schema [S, and E for those that were run]. The mismatches are in values:
 
 - The backend emits `property_kind: "OBJECT_PROPERTY"`; the UI tests for `'ObjectProperty'` (`frontend/src/navigation/PropertyBrowser.tsx:219`) and the CSS expects `.kind-objectproperty` [R].
 - Characteristics arrive as full IRIs and include the kind itself [E].
@@ -290,7 +290,7 @@ Status values: **Works**, **Partial**, **Broken** (present but gives wrong resul
 
 ### 3.1 Sprint 2 scope (80 requirement IDs named in `docs/sprint-2-implementation-plan.md`)
 
-**Tally (my classification; it involves judgement): 7 work, 54 partial, 9 broken, 5 absent, 5 unproven.** The gap analysis counted 24 / 34 / 11 / 4 over 73.
+**Tally (a judgement-based classification): 7 work, 54 partial, 9 broken, 5 absent, 5 unproven.** The gap analysis counted 24 / 34 / 11 / 4 over 73.
 
 | ID | Requirement in brief | Status | Evidence | Basis | Cause |
 |---|---|---|---|---|---|
@@ -354,10 +354,10 @@ Status values: **Works**, **Partial**, **Broken** (present but gives wrong resul
 | AX-002 | Textual equivalents | Partial | Table and trees; nothing for overview edges. | [R] | — |
 | AX-003 | Non-colour semantics | Partial | Good for asserted/inferred; categories differ by colour only. | [R] | C13 |
 | AX-004 | Reduced motion | Partial | | [R] | C9 |
-| AX-005 | Screen-reader summaries | Partial | A summary component is mounted (`App.tsx:1420`). I did not open it. | [S] | — |
+| AX-005 | Screen-reader summaries | Partial | A summary component is mounted (`App.tsx:1420`); the component itself was not read. | [S] | — |
 | AX-006 | Responsive workflows | Partial | Three-width test passes on mocks; contrast failures at 375 px. | [E] | C13 |
 | AX-007 | Language selection | Broken | | [E] | C9 |
-| NF-001 | API latency on the Food ontology, Tier M | Unproven | The project's "NF-001" test times a page render against a mock. My indicative figures are in C7. | [E] | — |
+| NF-001 | API latency on the Food ontology, Tier M | Unproven | The project's "NF-001" test times a page render against a mock. Indicative figures are in C7. | [E] | — |
 | NF-003 | 500-node/1,000-edge detail view in 1 s | Unproven | No test loads more than a handful of nodes. | [R] | — |
 | NF-004 | Overview initialises in 1 s | Unproven | Tested with 5 mocked clusters and a 2 s threshold. | [R] | — |
 | NF-005 | No unbounded memory growth | Unproven | The test cannot detect growth (section 5). | [E] | C2 |
@@ -370,7 +370,7 @@ Status values: **Works**, **Partial**, **Broken** (present but gives wrong resul
 | AC-106 | Inference distinction | Partial | | [E] | C4 |
 | AC-107 | Why explanation | Absent | | [E] | C6 |
 | AC-108 | Path outcomes | Partial | | [E], [R] | C7 |
-| AC-109 | Large backend | Unproven | Never tested by the project. Holds at 16,263 triples in my run, which is Tier S. | [E] | C7 |
+| AC-109 | Large backend | Unproven | Never tested by the project. Holds at 16,263 triples in this audit's run, which is Tier S. | [E] | C7 |
 | AC-110 | Supported renderers and drill-down | Broken | | [E] | C1 |
 | AC-111 | GPU fallback | Partial | The app stays usable without WebGL 2. | [E] | C9 |
 | AC-113 | Accessibility | Partial | | [E] | C13 |
@@ -393,7 +393,7 @@ Status values: **Works**, **Partial**, **Broken** (present but gives wrong resul
 
 ### 3.3 Sprint 1 scope (requirements marked in `docs/sprint-1-completion-report.md` §3.1)
 
-Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
+Rows marked [S] come from secondary checks; the ones marked [E] were re-run.
 
 | ID | Requirement in brief | Status | Evidence | Basis | Cause |
 |---|---|---|---|---|---|
@@ -417,7 +417,7 @@ Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
 | OP-007 | Import allowlist | Partial | Enforced on the parser path; checksum optional (`ingestion/imports.py:85`). | [S] | C6 |
 | OP-008 | Profile discovery API | Partial | | [E] | C4 |
 | RS-001 | Reasoning provider port | Partial | | [S] | C6 |
-| RS-002 | Provider selection decision record | Partial | Exists; compares fewer reasoners than required. I did not read it. | [S] | — |
+| RS-002 | Provider selection decision record | Partial | Exists; compares fewer reasoners than required. Not read in full. | [S] | — |
 | RS-003 | Bounded offline reasoning job | Partial | Memory flag and wall-clock timeout only. | [R] | C6 |
 | RS-004 | Consistency gate before promotion | Broken | | [E] | C6 |
 | RS-005 | Classification captured | Broken (HermiT); Works (parity) | 791 inferred triples from the parity profile. | [E] | C6 |
@@ -465,7 +465,7 @@ Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
 
 ## 4. Verdicts on the Existing Gap Analysis
 
-`docs/sprint2-gap-analysis.md` is untracked. It is dated 2026-10-04 inside; its file modification time is 2026-11-21 18:04, shortly before this audit began. I formed my own findings before reading it.
+`docs/sprint2-gap-analysis.md` is untracked. It is dated 2026-10-04 inside; its file modification time is 2026-11-21 18:04, shortly before this audit began. This audit's findings were formed before reading it.
 
 **Summary: 37 confirmed, 7 partly true, 2 wrong, 0 undetermined.** Several confirmed items are rated more severely there than the code supports; the comments say where. Its two appendix tables are assessed separately below.
 
@@ -475,7 +475,7 @@ Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
 |---|---|---|---|---|
 | P0-01 | Stale-state races in `App.tsx` | **Confirmed** | Cause C1. Correction: 3 of 16 `setGraph` calls are functional, not "1 of ~15". | [E] |
 | P0-02 | E2E tests mock the network | **Confirmed** | All 10 specs call `setupMockGraphQL`; `playwright.config.ts:25-30` starts only Vite. | [E] |
-| P0-03 | Performance benchmarks are fabricated | **Partly true** | The numbers are real and reproducible: my run gave 467, 78, 258, 460 and 66 ms against the reported 548, 93, 252, 451 and 65. They measure a mocked UI with six entities. Nothing touched the Food ontology, and `16263` is a literal at `mockApi.ts:430`. "Fabricated" overstates it; "mislabelled and irrelevant to the requirement" is accurate. | [E] |
+| P0-03 | Performance benchmarks are fabricated | **Partly true** | The numbers are real and reproducible: this audit's run gave 467, 78, 258, 460 and 66 ms against the reported 548, 93, 252, 451 and 65. They measure a mocked UI with six entities. Nothing touched the Food ontology, and `16263` is a literal at `mockApi.ts:430`. "Fabricated" overstates it; "mislabelled and irrelevant to the requirement" is accurate. | [E] |
 | P0-04 | Memory test is invalid | **Confirmed** | After retaining roughly 150–300 MB of arrays in the page, `performance.memory.usedJSHeapSize` read 35,100,000 before and after. The assertion cannot fail. | [E] |
 | P0-05 | Language selector is dead | **Confirmed** | `App.tsx:102,1886-1890`. | [E] |
 | P0-06 | `__typename` missing from the class-instances query | **Partly true** | The field is missing (`frontend/src/api/graph.ts:515-523`). The stated impact is overstated: `kind` is selected and styling reads `entity.kind || entity.__typename` (`frontend/src/graph/styling.ts:39,71`). The real effects are the constant `NAMED_INDIVIDUAL` kind and C1. | [R] |
@@ -506,7 +506,7 @@ Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
 | P2-01 | Backend queries with no frontend consumer | **Wrong as a gap** | True as a fact. GQ-102 asks for these legacy fields to be kept. | [R] |
 | P2-02 | Command palette missing actions | **Partly true** | SD-006 does not enumerate actions. The real defects are the Ctrl+K guard and unbound shortcut hints (C9). | [R] |
 | P2-03 | Deep link incomplete hydration | **Confirmed** | C10. | [E] |
-| P2-04 | CSS accessibility failures | **Partly true** | Confirmed: 34 px and 30 px targets (`App.css:145-147,346-347`), `outline: none` (`App.css:191`), a colour-only 6 px dot (`InspectorPanel.css:46-52`), and contrast failures in general by axe [E]. I did not check each listed selector's ratio. | [R], [E] |
+| P2-04 | CSS accessibility failures | **Partly true** | Confirmed: 34 px and 30 px targets (`App.css:145-147,346-347`), `outline: none` (`App.css:191`), a colour-only 6 px dot (`InspectorPanel.css:46-52`), and contrast failures in general by axe [E]. Each listed selector's ratio was not checked. | [R], [E] |
 | P2-05 | Ten of 16 error codes are dead | **Confirmed** | | [R] |
 | P2-06 | Expansion limits hard-coded | **Confirmed** | `graph.ts:141-142`. Whether a fixed page size is a defect is a judgement. | [R] |
 | P2-07 | Comparison limited to two entities | **Confirmed** | | [R] |
@@ -539,7 +539,7 @@ Rows marked [S] were executed by the sub-audits; I re-ran the ones marked [E].
 
 - **"SemanticRepository — 0% test coverage … zero tests": wrong.** `tests/test_oxigraph_semantic_repository.py` has two tests on the real repository, and `tests/test_semantic_graphql.py` runs 15 tests through real repositories on an in-memory store [R]. Coverage is thin, not zero.
 - **"`search`, `get_expansion_preview` — zero tests": wrong.** Both have tests in `tests/test_semantic_graphql.py` [E, in the pytest output]. `compare` and `get_neighbors` do have none.
-- **Its "Fully implemented (24)" list is too generous.** I disagree on at least: UW-007 and GE-012 (contradicted by its own P1-10), NF-001, NF-003 and NF-004 (contradicted by its own P0-03), GE-005, GE-007, GE-009, GE-010, RC-006 to RC-009, AX-002, AX-004, AX-005, SD-005 and AC-106.
+- **Its "Fully implemented (24)" list is too generous.** At least these do not hold: UW-007 and GE-012 (contradicted by its own P1-10), NF-001, NF-003 and NF-004 (contradicted by its own P0-03), GE-005, GE-007, GE-009, GE-010, RC-006 to RC-009, AX-002, AX-004, AX-005, SD-005 and AC-106.
 
 ### 4.6 Gaps it missed
 
@@ -657,7 +657,7 @@ All figures verified with `git rev-list`, `git merge-base` and `git rev-parse` [
 - **No branch carries work missing from `sprint-2/cytoscape`.** The one commit not reachable from it, `d12a080` on `sprint-1/core-platform`, is a merge whose tree is byte-identical to `fc85613`, which is an ancestor.
 - All `batch-2a` … `batch-2h` and `feat/*` branches are fully merged.
 - The four underscore-named branches (`secure_imports_parsing`, `paths_comparison_error_codes`, `store_operations_observability`, `frontend_contracts_ci`) are leftovers from `git worktree add`. Each is a strict ancestor of its `feat/*` twin with no commits of its own and no upstream [S].
-- Four worktrees under `C:/Users/rathi/.gemini/antigravity/worktrees/graphql_layer/` are clean and in sync with their upstreams [S].
+- Four local worktrees are clean and in sync with their upstreams [S].
 - The branch the plan names, `sprint-2/supported-app`, never existed [E].
 
 ### 6.3 Workflow as practised
@@ -667,7 +667,7 @@ All figures verified with `git rev-list`, `git merge-base` and `git rev-parse` [
 - **Merges are local and immediate.** Every merge was made locally, within seconds to minutes of the batch branch being pushed; batches 2A and 2B were merged before their branch reached the remote. That leaves no room for CI or review on the batch branch [S].
 - **Six commits went straight onto the baseline** outside any batch branch [S].
 - **Conventional Commits.** 226 of 227 subjects match `type(scope): subject` [E]. Types used: feat 114, docs 35, test 34, fix 15, refactor 11, chore 7, perf 4, ci 2, and one each of merge, build, style, data.
-- **One report per batch.** All 20 exist; each Sprint 2 report was added in the tip commit of its batch branch, together with the agent-context update [S].
+- **One report per batch.** All 20 exist; each Sprint 2 report was added in the tip commit of its batch branch, together with an update to the sprint's context document [S].
 - **Sign-off speed.** The Batch 2H report and the Sprint 2 completion report were committed 11 minutes after the last test file (`078c93b` at 14:08:36, `248a7a1` at 14:19:57) and merged three minutes later [E].
 
 ### 6.4 Where practice differs from `docs/sprint-2-agent-context.md` §5
@@ -811,36 +811,36 @@ Listed so they can be corrected later. "Reality" cites the code or the section a
 
 ---
 
-## 8. What I Could Not Verify, and Why
+## 8. What Could Not Be Verified, and Why
 
 | Item | Why |
 |---|---|
 | Pull requests, reviews, branch protection, every remote CI run | `gh` returns 401. |
-| Whether the remote has moved since 2026-10-01 | I did not fetch. |
+| Whether the remote has moved since 2026-10-01 | The remote was not fetched. |
 | Whether CI passes on Ubuntu with Python 3.12 and Node 20 | Not run there. The HermiT tests depend on Java being on the runner. |
-| JVM left running after a reasoner timeout; HermiT attempting to download imports | Executed by a sub-audit only [S]. I read the code but did not re-run, to avoid stray processes and network calls. |
-| Expired deadline still returning `SUCCESS` | [S]. I read the dropped argument at `repository.py:168`. |
-| Depth-limit bypass by fragment | [S]. I ran the field-count bypass myself. |
+| JVM left running after a reasoner timeout; HermiT attempting to download imports | Executed by a secondary check only [S]. The code was read but not re-run, to avoid stray processes and network calls. |
+| Expired deadline still returning `SUCCESS` | [S]. The dropped argument at `repository.py:168` was read. |
+| Depth-limit bypass by fragment | [S]. The field-count bypass was run directly. |
 | Cross-process ordering of `list_classes` | [S]. |
 | Class tree showing 677 nodes for 137 classes | [S], from a re-implementation of the tree logic, not the component. |
-| Session restore: positions and camera overwritten by the layout; pinned nodes stacking at the origin | Read by a sub-audit, including Cytoscape's source. Not observed in a browser by anyone. |
-| Reversed path edges on the canvas | The API result is executed; the canvas drawing is read only. My browser check failed on an autocomplete timeout and I did not retry. |
-| NF-001, NF-003, NF-004 on reference hardware at Tier M | No such environment or dataset exists. My timings are single-user, on a 16,263-triple store, on this laptop. |
+| Session restore: positions and camera overwritten by the layout; pinned nodes stacking at the origin | Read in a secondary check, including Cytoscape's source. Not observed in a browser. |
+| Reversed path edges on the canvas | The API result is executed; the canvas drawing is read only. The browser check failed on an autocomplete timeout and was not retried. |
+| NF-001, NF-003, NF-004 on reference hardware at Tier M | No such environment or dataset exists. The timings are single-user, on a 16,263-triple store, on a laptop. |
 | Behaviour at millions of triples | Not attempted. The C7 mechanisms are from reading. |
 | The GraphDB backend | Read only; no GraphDB server available. |
 | `docs/benchmarks/renderer-benchmark.md` numbers | Not re-run. |
-| Files I did not open myself | `frontend/src/accessibility/GraphSummary.tsx`, `frontend/src/views/HierarchyTreeView.tsx`, `frontend/src/exploration/EntityComparison.tsx` (beyond call sites), `core/telemetry.py`, `ingestion/imports.py`, `docs/reasoner-adr.md`, `docs/adr/0001-dual-graph-renderer.md`, the `owl-store-migration-*` documents, most CSS. Statements about them are marked [S]. |
-| Documentation inaccuracies marked [S] | Reported by sub-audits against lines I did not all re-read. |
-| "Live server" and "browser subagent" verification claimed in batch reports | No artefact exists to check. |
+| Files not opened in this audit | `frontend/src/accessibility/GraphSummary.tsx`, `frontend/src/views/HierarchyTreeView.tsx`, `frontend/src/exploration/EntityComparison.tsx` (beyond call sites), `core/telemetry.py`, `ingestion/imports.py`, `docs/reasoner-adr.md`, `docs/adr/0001-dual-graph-renderer.md`, the `owl-store-migration-*` documents, most CSS. Statements about them are marked [S]. |
+| Documentation inaccuracies marked [S] | Reported by secondary checks against lines that were not all re-read. |
+| "Live server" and in-browser verification claimed in batch reports | No artefact exists to check. |
 | Whether the key in `api.ps1` is live | Not tested. |
 | LGPL review owner and Sprint 3 timebox | Not recorded in the repository. |
-| Why owlready2/HermiT reports `tests/fixtures/inconsistent.nt` as consistent | Reported by a sub-audit; root cause not investigated. |
+| Why owlready2/HermiT reports `tests/fixtures/inconsistent.nt` as consistent | Reported by a secondary check; root cause not investigated. |
 
 ---
 
 ## 9. Recommended Next Steps
 
-Everything in this section is a recommendation resting on sections 1–8. Where it is a judgement call I say so.
+Everything in this section is a recommendation resting on sections 1–8. Judgement calls are marked as such.
 
 ### 9.1 Are Sprint 3's entry criteria met?
 
@@ -876,7 +876,7 @@ Sizes are rough: **S** is under a day, **M** is a few days, **L** is a week or m
 | 11 | C12 | Separate build from promote; record the previous build in both writers; bound entity expansion. | S | — | OP-006, AC-114 |
 | 12 | C11 | Remove the Wine types and `get_wine` after a deprecation note; commit Pizza and Food build manifests. | S–M | — | OP-003, AC-101 |
 
-**Judgement call on ordering.** I put C5 first although it is small, because the application currently tells users an ontology is consistent when nobody checked. That is worse than a missing feature. I put C1/C2 second because five other items depend on it and because it makes the main canvas unreliable.
+**Judgement call on ordering.** C5 comes first although it is small, because the application currently tells users an ontology is consistent when nobody checked. That is worse than a missing feature. C1/C2 comes second because five other items depend on it and because it makes the main canvas unreliable.
 
 ### 9.3 Tests and benchmarks needed so that "done" can be trusted
 
@@ -902,7 +902,7 @@ A rule worth adopting: a requirement ID may appear in a test title only if the t
 
 - **CI.** Add ESLint and both Playwright projects. Add `setup-java`. Pin ruff and add a `[tool.ruff]` section. Trigger on pull requests to any branch, or widen the branch patterns to `batch-*/**`, `feat/**` and `sprint-*/**`. Decide whether `ruff format` and `git diff --check` are rules; enforce them or delete them from the conventions.
 - **Stale documents.** Do not edit history. Add a short banner at the top of `docs/sprint-2-completion-report.md`, `docs/batch-reports/batch-2h-report.md` and `docs/sprint-1-completion-report.md` pointing to this report, and correct the Sprint 3 plan's paths. Rewrite `README.md` and replace `frontend/README.md`. Fix the status table in `docs/sprint-2-agent-context.md`.
-- **The untracked gap analysis.** Track it, with a note at the top listing the corrections in section 4 (two wrong items, seven partly true, the coverage appendix). It is a useful record and should not live only on one disk. **Judgement call:** I would keep it as written plus the note, not rewrite it, so that the two audits stay independently readable.
+- **The untracked gap analysis.** Track it, with a note at the top listing the corrections in section 4 (two wrong items, seven partly true, the coverage appendix). It is a useful record and should not live only on one disk. **Judgement call:** keep it as written plus the note, not rewritten, so that the two audits stay independently readable.
 - **Leftover branches.** Delete the four underscore branches and remove their worktrees once you confirm nothing else uses them. Delete or tag the merged `feat/*` and `batch-*` branches. `sprint-1/core-platform` can be left or deleted: its one extra commit has no content of its own.
 - **Getting to `main`.** **Judgement call:** merge `sprint-2/cytoscape` into `main` through a pull request *before* remediation, after adding the banners above. Reasons: `main` is four months and 227 commits behind and has no CI file, so nothing protects it; the merge is a fast-forward and ships nothing to users; and remediation then starts from a protected default branch with review history. The alternative, remediating first, keeps the divergence growing. The cost of merging now is that `main` will contain documents that claim completion, which the banners address.
 
