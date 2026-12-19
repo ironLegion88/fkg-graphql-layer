@@ -1491,7 +1491,6 @@ The product specification is satisfied when:
 This specification incorporates and resolves requirements from:
 
 - [Updated Food Knowledge Graph Platform Expansion](../FKG.in_User_Interface_Platform_Expansion_Updated.md)
-- [LLM brainstorming notes](spec_LLM_brainstorming.md)
 - [Current project status](project-status-2026-09-10.md)
 - [OWL store migration analysis](owl-store-migration-analysis.md)
 - [OWL store migration requirements](owl-store-migration-requirements.md)

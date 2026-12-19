@@ -173,16 +173,17 @@ docs/                Requirements, plans, status and reports
 | [docs/repo-map.md](docs/repo-map.md) | Where everything is |
 | [docs/schema.graphql](docs/schema.graphql) | The API schema, generated from the code |
 | [docs/ontology-graph-explorer-requirements.md](docs/ontology-graph-explorer-requirements.md) | Product requirements (IDs such as `GE-006` refer to this) |
-| [AGENTS.md](AGENTS.md) | Working guide for coding agents and new contributors |
+| [docs/next-steps.md](docs/next-steps.md) | Work landed, remediation still to do, open decisions |
 
-The completion reports and batch reports under `docs/` record what was claimed at the time. Several of those claims do not hold; read them with the status report beside them.
+The completion reports under `docs/` record what was claimed at the time. Several of those claims do not hold; read them with the status report beside them.
 
 ## Contributing
 
-- Work on a branch and land it through a pull request; do not commit to `main` directly. The branch, commit and merge rules are in the "Git and GitHub" section of [AGENTS.md](AGENTS.md).
-- Use small Conventional Commits: `type(scope): subject`.
-- Run pytest, ruff, the frontend unit tests, ESLint and the build before merging. CI does not run all of them.
-- When a change fixes something listed as broken here, in `AGENTS.md` or in `docs/repo-map.md`, update that text in the same change.
+- Open a GitHub issue for anything non-trivial, then branch from `main` as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`.
+- Land every change through a pull request merged on GitHub with a merge commit. Do not commit to `main` directly, and do not squash or rebase-merge.
+- Use small Conventional Commits: `type(scope): subject`, with the subject at 50 characters or fewer and any body as one-line bullets.
+- Run pytest, ruff, the frontend unit tests, ESLint, the build and the real-backend browser tests before merging. CI does not run all of them.
+- When a change fixes something listed as broken here or in `docs/repo-map.md`, update that text in the same change.
 
 ## Legacy GraphDB backend
 
