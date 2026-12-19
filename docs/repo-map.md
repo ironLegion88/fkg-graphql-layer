@@ -72,16 +72,16 @@ The store keeps provenance in named graphs:
 | File | Lines | Role | Key symbols and anchors |
 |---|---:|---|---|
 | `main.py` | 148 | App entry | `lifespan` :26 (loads profile, opens store, builds repositories); `get_graphql_context` :57; `/health` :93; `/health/readiness` :99 |
-| `api/graphql_schema.py` | 1158 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :216; `GraphPath` :229; `_to_api_entity` :501 (still maps Wine/Winery/Region/Grape); `TraversalInput` :189; `SearchInput` :567; role helpers `_graph_service` :598, `_semantic_repository` :605; `_graphql_error_boundary` :650; `class Query` :666; `FKGSchema` :1105; `schema = …` :1125 with `auto_camel_case=False` |
+| `api/graphql_schema.py` | 1164 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :219; `GraphPath` :232; `_to_api_entity` :504 (still maps Wine/Winery/Region/Grape); `TraversalInput` :192; `SearchInput` :570; role helpers `_graph_service` :601, `_semantic_repository` :608; `_graphql_error_boundary` :656; `class Query` :672; `FKGSchema` :1111; `schema = …` :1131 with `auto_camel_case=False` |
 | `api/security.py` | 124 | Strawberry extension | `on_operation` :29 (deadline + default role), `on_validate` :38 (depth/field counting, per-branch fragment cycle/DAG guard), `on_execute` :119 (timeout) |
-| `services/graph_service.py` | 224 | Facade used by resolvers | `GraphServiceLimits` :32; `search` :84; `get_expansion_preview` :106; `expand_graph` :134; `expand` :150; `find_path` :161; `compare_entities` :174; `_normalize_traversal` :201 |
+| `services/graph_service.py` | 225 | Facade used by resolvers | `GraphServiceLimits` :33; `search` :85; `get_expansion_preview` :107; `expand_graph` :135; `expand` :151; `find_path` :162; `compare_entities` :175; `_normalize_traversal` :202 |
 | `services/exceptions.py` | 87 | Error codes and exceptions | `GraphQLErrorCode` :6 (18 codes); `GraphServiceError` :27; `EntityNotFoundError` :35; `InvalidArgumentError` :41; `InvalidTraversalError` :47; `InvalidCursorError` :53; `InvalidPredicateError` :59; `TraversalLimitError` :65; `PathBudgetExhaustedError` :71; `GraphTimeoutError` :77; `GraphBackendError` :83 |
 | `services/repository_factory.py` | 29 | Chooses the adapter from `GRAPH_BACKEND` | `create_graph_repository` :13 |
 | `services/graph_retrieval.py` | 433 | Legacy GraphDB adapter (Wine-specific, incomplete against the port) | `GraphRetrievalService` :70 |
 | `domain/models.py` | 170 | Frozen dataclasses for the graph API | `GraphEntity` :21; `GraphRelationship` :32; `TraversalOptions` :48; `SearchOptions` :62; `PathOptions` :77; `GraphExpansion` :97; `ExpansionPreview` :112; `GraphPathStep` :118; `GraphPath` :133; `PathStatus` :141; `PathResult` :156; `ComparisonResult` :163 |
 | `domain/semantic_models.py` | 111 | Dataclasses for schema browsing | `CompactIRI` :22; `ResourceMetadata` :68; `ClassInfo` :83; `PropertyInfo` :98 |
 | `domain/ports.py` | 81 | Protocols the adapters implement | `GraphRepository` :23; `SemanticRepository` :74 |
-| `domain/traversal.py` | 118 | Pagination and opaque cursors | `paginate_relationships` :20; `encode_cursor` :76; `decode_cursor_offset` :87 |
+| `domain/traversal.py` | 121 | Pagination and opaque cursors | `InvalidCursorValue` :20; `paginate_relationships` :24; `encode_cursor` :80; `decode_cursor_offset` :91 |
 | `domain/ontology_profile.py` | 151 | Pydantic schema of the runtime profile | `OntologyPackage` :116; `load_ontology_profile` :141 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
 | `adapters/oxigraph/repository.py` | 758 | Entity, search, expansion, path, comparison | `_parse_named_node` :48; `OxigraphSettings` :61; `_run_store_call` :119; `_search_entities` :224; `_search` :261; `_get_expansion_preview` :321; `_get_relationships` :371; `_expand_graph` :459; `_find_shortest_path` :477; `_build_graph_path` :604; `_compare_entities` :652; `_kind_for` :714; `_label_for` :723 |
 | `adapters/oxigraph/semantic_repository.py` | 263 | Resource/class/property metadata, lists, overview edges | `_get_resource_metadata` :93; `_get_class_info` :126; `_get_property_info` :164; `_list_classes` :203; `_list_properties` :212; `_get_class_instances` :222; `_get_inter_class_edges` :238 |
@@ -129,13 +129,13 @@ python -m ingestion.build_store --manifest <yaml> --output <dir>
 
 | File | Lines | Role | Key symbols |
 |---|---:|---|---|
-| `ingestion/build_store.py` | 324 | Build CLI and pipeline | `build_store` :55; `_load_store` :145; `_write_build_metadata` :198; `_promote` :262 (preserves `previous_build_id`); `main` :307 (`--manifest`, `--output`, `--force`, `--dry-run`) |
+| `ingestion/build_store.py` | 327 | Build CLI and pipeline | `build_store` :55; `_load_store` :146; `_write_build_metadata` :201; `_promote` :266 (preserves `previous_build_id`); `main` :311 (`--manifest`, `--output`, `--force`, `--dry-run`) |
 | `ingestion/manifest.py` | 138 | Build manifest schema and build ID | `RDFSourceManifest` :49; `resolve_sources` :78; `calculate_build_id` :101 |
 | `ingestion/imports.py` | 151 | `owl:imports` allowlist, local mapping, checksums | `ImportResolver` :29 |
 | `ingestion/security.py` | 210 | Path containment, 50 MB limit, XML entity bounds, parse wrapper | `validate_source_path` :28; `validate_file_size` :49; `_validate_rdf_xml_entities` :58; `safe_parse_rdf` :191 |
-| `ingestion/reasoning.py` | 224 | Reasoning profiles `none`, `rdfs-wine-parity`, `hermit` | `materialize_semantics` :23; `_wine_parity_closure` :57; `_run_hermit_provider` :174 |
+| `ingestion/reasoning.py` | 255 | Reasoning profiles `none`, `rdfs-wine-parity`, `hermit` | `materialize_semantics` :30; `materialize_semantics_with_consistency` :42 (also returns the recorded consistency); `_wine_parity_closure` :85; `_run_hermit_provider` :202 |
 | `ingestion/reasoners/provider.py` | 55 | `ReasoningProvider` protocol and result types | :26 |
-| `ingestion/reasoners/hermit_provider.py` | 111 | Runs the worker in a subprocess | `HermitProvider` :14; `_run_worker` :40 |
+| `ingestion/reasoners/hermit_provider.py` | 117 | Runs the worker in a subprocess | `HermitProvider` :14; `_run_worker` :40 |
 | `ingestion/reasoners/_hermit_worker.py` | 77 | owlready2 + HermiT (needs Java) | `main` :7 |
 | `ingestion/lifecycle.py` | 185 | `list / backup / restore / promote / rollback` CLI | `promote_build` :85; `rollback_build` :128; `main` :150 |
 
@@ -156,7 +156,8 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 |---|---:|---|
 | `main.tsx` | 28 | Mounts `App` in a `QueryClientProvider`; `?benchmark=1` runs the renderer benchmark instead |
 | `App.tsx` | 2177 | Application workspace wiring (`graphWorkspaceReducer` + request sequencing/abort) and UI panels (see section map below) |
-| `api/graph.ts` | 604 | The GraphQL client, every query document, `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
+| `api/graph.ts` | 623 | The GraphQL client, every query document (also exported together as `graphDocuments`), `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
+| `testing/mockGraphQL.ts` | 513 | The single source of mock API responses (`mockGraphQLResponse`), shared by `api/contract.test.ts` and `e2e/fixtures/mockApi.ts`; no Playwright import |
 | `interfaces/models.ts` | 300 | TypeScript types mirroring the API (snake_case fields, including `GraphPathStep`) |
 | `interfaces/renderers.ts` | 35 | Renderer prop contracts (`DetailGraphRenderer`, `OverviewGraphRenderer`) |
 | `graph/state.ts` | 1143 | Pure workspace reducer (`graphWorkspaceReducer`), per-filter expansion cursors (`nextCursorByFilter`, `canonicalExpansionFilterKey`), `capGraphToLimits`, `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
