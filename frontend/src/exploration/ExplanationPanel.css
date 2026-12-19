@@ -64,13 +64,13 @@
 .explanation-subtitle {
   margin: 2px 0 0 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .explanation-close-btn {
   border: none;
   background: transparent;
-  color: #64748b;
+  color: #475569;
   cursor: pointer;
   padding: 8px;
   border-radius: 6px;
@@ -117,7 +117,7 @@
 
 .source-graph-badge {
   font-size: 0.6875rem;
-  color: #64748b;
+  color: #475569;
   background: #ffffff;
   border: 1px solid #e2e8f0;
   padding: 2px 6px;
@@ -162,7 +162,7 @@
 .handle-text {
   margin: 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .handle-text code {
@@ -190,7 +190,7 @@
   align-items: center;
   text-align: center;
   padding: 40px 16px;
-  color: #64748b;
+  color: #475569;
 }
 
 .explanation-loading h4 {
@@ -297,7 +297,7 @@
 }
 
 .info-icon {
-  color: #0284c7;
+  color: #0369a1;
 }
 
 .proof-unavailable-card h4 {
@@ -357,7 +357,7 @@
 .unavailable-help-copy {
   margin: 4px 0 0 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   line-height: 1.4;
   font-style: italic;
 }

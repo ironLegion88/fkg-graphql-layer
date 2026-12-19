@@ -38,8 +38,8 @@ button { font: inherit; }
 }
 
 .nav-tab-btn.active {
-  color: #287b73;
-  border-bottom-color: #287b73;
+  color: #1d635c;
+  border-bottom-color: #1d635c;
   background: #fffdf8;
 }
 
@@ -244,7 +244,7 @@ button { font: inherit; }
   max-width: 320px;
   font-size: 13px;
   line-height: 1.5;
-  color: #6a827a;
+  color: #567069;
 }
 
 /* Inspector / Detail Panel */
@@ -270,7 +270,7 @@ button { font: inherit; }
 }
 
 .empty-copy {
-  color: #728780;
+  color: #567069;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -292,7 +292,7 @@ button { font: inherit; }
 
 .entity-id {
   overflow-wrap: anywhere;
-  color: #728780;
+  color: #567069;
   font: 11px/1.55 'IBM Plex Mono', monospace;
 }
 
@@ -383,7 +383,7 @@ button { font: inherit; }
 
 .relation-filters legend {
   margin-bottom: 7px;
-  color: #5f7d74;
+  color: #4f6860;
   font-size: 11px;
   font-weight: 700;
 }
@@ -424,7 +424,7 @@ button { font: inherit; }
 
 .relationship-table th {
   padding: 6px 4px;
-  color: #6a827a;
+  color: #567069;
   text-align: left;
   border-bottom: 1px solid #cbd7cf;
   font-size: 10px;
@@ -467,7 +467,7 @@ button { font: inherit; }
 }
 
 .relationship-table button:hover {
-  color: #287b73;
+  color: #1d635c;
   text-decoration: underline;
 }
 
@@ -478,7 +478,7 @@ button { font: inherit; }
   place-items: center;
   border-radius: 50%;
   color: #fffdf8;
-  background: #5f7d74;
+  background: #4f6860;
   font-size: 11px;
 }
 

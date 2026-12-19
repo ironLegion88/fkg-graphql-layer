@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -18,25 +20,11 @@ from main import app
 from services.exceptions import GraphQLErrorCode
 from services.graph_service import GraphService
 from tests.fakes import FakeGraphRepository
+from tests.shared.graphql_fixtures import GQ_115_ERROR_CODES
 
-EXPECTED_16_ERROR_CODES = {
-    "NOT_FOUND",
-    "INVALID_CURSOR",
-    "BUDGET_EXHAUSTED",
-    "INTERNAL_ERROR",
-    "INVALID_ARGUMENT",
-    "TIMEOUT",
-    "CANCELLED",
-    "FORBIDDEN",
-    "STORE_NOT_READY",
-    "ONTOLOGY_INCONSISTENT",
-    "REASONER_UNAVAILABLE",
-    "EXPLANATION_UNAVAILABLE",
-    "UNSUPPORTED_SEMANTIC_CONSTRUCT",
-    "BACKEND_UNAVAILABLE",
-    "INVALID_PREDICATE",
-    "QUERY_TOO_COMPLEX",
-}
+EXPECTED_ERROR_CODES = set(GQ_115_ERROR_CODES) | {"BUDGET_EXHAUSTED", "INTERNAL_ERROR"}
+VALID_WINE_IRI = "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#DemoWine"
+VALID_WINERY_IRI = "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#DemoWinery"
 
 
 @pytest.fixture
@@ -53,15 +41,16 @@ def reset_app_state():
             delattr(app.state, attr)
 
 
-def test_all_sixteen_error_codes_are_valid_enum_members() -> None:
-    """Verify GraphQLErrorCode enum contains exactly the 16 required members."""
-    assert len(GraphQLErrorCode) == 16, f"Expected 16 error codes, got {len(GraphQLErrorCode)}"
-    for code_str in EXPECTED_16_ERROR_CODES:
+def test_all_error_codes_are_valid_enum_members() -> None:
+    """Verify GraphQLErrorCode enum contains all 16 GQ-115 codes plus operational codes."""
+    actual_codes = {member.value for member in GraphQLErrorCode}
+    assert GQ_115_ERROR_CODES.issubset(actual_codes)
+    assert len(GraphQLErrorCode) == 18, f"Expected 18 error codes, got {len(GraphQLErrorCode)}"
+    for code_str in EXPECTED_ERROR_CODES:
         enum_member = GraphQLErrorCode(code_str)
         assert enum_member.value == code_str
         assert getattr(GraphQLErrorCode, code_str) == enum_member
-    actual_codes = {member.value for member in GraphQLErrorCode}
-    assert actual_codes == EXPECTED_16_ERROR_CODES
+    assert actual_codes == EXPECTED_ERROR_CODES
 
 
 @pytest.mark.asyncio
@@ -313,3 +302,246 @@ async def test_safety_extension_timeout_emits_timeout_code() -> None:
     assert result.errors
     assert result.errors[0].extensions["code"] == GraphQLErrorCode.TIMEOUT.value
     assert "GraphQL execution timed out" in str(result.errors[0])
+
+
+@asynccontextmanager
+async def _real_store_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> AsyncIterator[httpx.AsyncClient]:
+    (tmp_path / "source.ttl").write_text(
+        """
+        @prefix wine: <http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#> .
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+        wine:Wine a owl:Class ;
+            rdfs:label "Wine"@en .
+        wine:Winery a owl:Class ;
+            rdfs:label "Winery"@en .
+        wine:DemoWine a wine:Wine ;
+            rdfs:label "Demo Wine"@en ;
+            wine:hasMaker wine:DemoWinery .
+        wine:DemoWinery a wine:Winery ;
+            rdfs:label "Demo Winery"@en .
+        """,
+        encoding="utf-8",
+    )
+    (tmp_path / "sources.yaml").write_text(
+        """
+        version: 1
+        sources:
+          - path: source.ttl
+            format: turtle
+            graph: urn:test:asserted
+        reasoning_profile: rdfs-wine-parity
+        """,
+        encoding="utf-8",
+    )
+    store_root = tmp_path / "output"
+    build_store(tmp_path / "sources.yaml", store_root)
+    monkeypatch.setenv("GRAPH_BACKEND", "oxigraph")
+    monkeypatch.setenv("RDF_STORE_PATH", str(store_root))
+
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client,
+    ):
+        yield client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_iri", ["bad iri", ""])
+async def test_http_malformed_iri_returns_invalid_argument_without_leak(
+    bad_iri: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify malformed IRIs across all IRI-taking queries return INVALID_ARGUMENT safely."""
+    queries: list[tuple[str, str, dict[str, object]]] = [
+        (
+            "get_entity",
+            "query($iri: ID!) { get_entity(id: $iri) { id } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "get_resource_metadata",
+            "query($iri: String!) { get_resource_metadata(iri: $iri) { iri } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "get_class_info",
+            "query($iri: String!) { get_class_info(iri: $iri) { iri } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "get_property_info",
+            "query($iri: String!) { get_property_info(iri: $iri) { iri } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "get_class_instances",
+            "query($iri: String!) { get_class_instances(class_iri: $iri) { id } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "find_path(source_id)",
+            "query($iri: ID!, $valid: ID!) { find_path(source_id: $iri, target_id: $valid) { status } }",
+            {"iri": bad_iri, "valid": VALID_WINERY_IRI},
+        ),
+        (
+            "find_path(target_id)",
+            "query($iri: ID!, $valid: ID!) { find_path(source_id: $valid, target_id: $iri) { status } }",
+            {"iri": bad_iri, "valid": VALID_WINE_IRI},
+        ),
+        (
+            "compare(id_a)",
+            "query($iri: ID!, $valid: ID!) { compare(id_a: $iri, id_b: $valid) { common_types } }",
+            {"iri": bad_iri, "valid": VALID_WINERY_IRI},
+        ),
+        (
+            "compare(id_b)",
+            "query($iri: ID!, $valid: ID!) { compare(id_a: $valid, id_b: $iri) { common_types } }",
+            {"iri": bad_iri, "valid": VALID_WINE_IRI},
+        ),
+        (
+            "expand_graph",
+            "query($iri: ID!) { expand_graph(id: $iri) { center { id } } }",
+            {"iri": bad_iri},
+        ),
+        (
+            "get_expansion_preview",
+            "query($iri: ID!) { get_expansion_preview(id: $iri) { entity_id } }",
+            {"iri": bad_iri},
+        ),
+    ]
+
+    async with _real_store_client(tmp_path, monkeypatch) as client:
+        for query_name, query, variables in queries:
+            response = await client.post("/graphql", json={"query": query, "variables": variables})
+            assert response.status_code == 200, query_name
+            payload = response.json()
+            assert payload.get("errors"), f"{query_name} did not return GraphQL errors"
+            err = payload["errors"][0]
+            assert err.get("extensions", {}).get("code") == "INVALID_ARGUMENT", (
+                f"{query_name} returned {err}"
+            )
+            assert "Invalid IRI code point" not in err["message"], query_name
+            assert "No scheme found" not in err["message"], query_name
+
+
+@pytest.mark.asyncio
+async def test_http_invalid_cursor_and_predicates_return_gq_115_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify invalid cursor and unknown predicates map to INVALID_CURSOR and INVALID_PREDICATE."""
+    async with _real_store_client(tmp_path, monkeypatch) as client:
+        cursor_resp = await client.post(
+            "/graphql",
+            json={
+                "query": """
+                query($id: ID!, $cursor: String!) {
+                    expand_graph(id: $id, options: { cursor: $cursor }) {
+                        center { id }
+                    }
+                }
+                """,
+                "variables": {"id": VALID_WINE_IRI, "cursor": "not-a-valid-cursor"},
+            },
+        )
+        assert cursor_resp.status_code == 200
+        cursor_err = cursor_resp.json()["errors"][0]
+        assert cursor_err.get("extensions", {}).get("code") == "INVALID_CURSOR"
+
+        expand_resp = await client.post(
+            "/graphql",
+            json={
+                "query": """
+                query($id: ID!, $rel: String!) {
+                    expand(id: $id, relation: $rel) { id }
+                }
+                """,
+                "variables": {"id": VALID_WINE_IRI, "rel": "nonExistentPredicate"},
+            },
+        )
+        assert expand_resp.status_code == 200
+        expand_err = expand_resp.json()["errors"][0]
+        assert expand_err.get("extensions", {}).get("code") == "INVALID_PREDICATE"
+
+        expand_graph_resp = await client.post(
+            "/graphql",
+            json={
+                "query": """
+                query($id: ID!, $rels: [String!]) {
+                    expand_graph(id: $id, options: { relations: $rels }) {
+                        center { id }
+                    }
+                }
+                """,
+                "variables": {"id": VALID_WINE_IRI, "rels": ["nonExistentPredicate"]},
+            },
+        )
+        assert expand_graph_resp.status_code == 200
+        expand_graph_err = expand_graph_resp.json()["errors"][0]
+        assert expand_graph_err.get("extensions", {}).get("code") == "INVALID_PREDICATE"
+
+
+@pytest.mark.asyncio
+async def test_http_not_found_and_validation_coercion_error_codes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify NOT_FOUND and syntax/validation/variable/enum coercion errors carry stable codes."""
+    async with _real_store_client(tmp_path, monkeypatch) as client:
+        missing_resp = await client.post(
+            "/graphql",
+            json={
+                "query": "query($id: ID!) { get_entity(id: $id) { id } }",
+                "variables": {
+                    "id": "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#MissingWine",
+                },
+            },
+        )
+        assert missing_resp.status_code == 200
+        missing_err = missing_resp.json()["errors"][0]
+        assert missing_err.get("extensions", {}).get("code") == "NOT_FOUND"
+
+        unknown_field_resp = await client.post(
+            "/graphql",
+            json={"query": "query { nonexistent_field }"},
+        )
+        assert unknown_field_resp.status_code == 200
+        unknown_field_err = unknown_field_resp.json()["errors"][0]
+        assert unknown_field_err.get("extensions", {}).get("code") == "INVALID_ARGUMENT"
+
+        bad_var_resp = await client.post(
+            "/graphql",
+            json={
+                "query": "query($limit: Int!) { list_classes(limit: $limit) { iri } }",
+                "variables": {"limit": "not-an-int"},
+            },
+        )
+        assert bad_var_resp.status_code == 200
+        bad_var_err = bad_var_resp.json()["errors"][0]
+        assert bad_var_err.get("extensions", {}).get("code") == "INVALID_ARGUMENT"
+
+        bad_enum_resp = await client.post(
+            "/graphql",
+            json={
+                "query": """
+                query($id: ID!, $dir: TraversalDirection!) {
+                    expand_graph(id: $id, options: { direction: $dir }) {
+                        center { id }
+                    }
+                }
+                """,
+                "variables": {"id": VALID_WINE_IRI, "dir": "SIDEWAYS"},
+            },
+        )
+        assert bad_enum_resp.status_code == 200
+        bad_enum_err = bad_enum_resp.json()["errors"][0]
+        assert bad_enum_err.get("extensions", {}).get("code") == "INVALID_ARGUMENT"

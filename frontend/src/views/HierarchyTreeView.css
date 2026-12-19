@@ -48,7 +48,7 @@
   left: 9px;
   top: 50%;
   transform: translateY(-50%);
-  color: #64748b;
+  color: #475569;
   pointer-events: none;
 }
 
@@ -59,7 +59,7 @@
   transform: translateY(-50%);
   background: transparent;
   border: none;
-  color: #94a3b8;
+  color: #475569;
   font-size: 15px;
   cursor: pointer;
   padding: 2px 4px;
@@ -156,7 +156,7 @@
   height: 20px;
   border: none;
   background: transparent;
-  color: #64748b;
+  color: #475569;
   cursor: pointer;
   border-radius: 4px;
   padding: 0;
@@ -210,7 +210,7 @@
 
 .tree-node-subtitle {
   font-size: 0.71875rem;
-  color: #64748b;
+  color: #475569;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -276,7 +276,7 @@
 
 .tree-empty-text {
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
   margin: 0 0 8px 0;
 }
 

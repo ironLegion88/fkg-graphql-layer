@@ -1,9 +1,14 @@
 """Tests for parser hardening and path security."""
 
 
+import hashlib
+from pathlib import Path
+
 import pytest
 from pyoxigraph import NamedNode, RdfFormat, Store
 
+from ingestion.build_store import build_store
+from ingestion.manifest import load_source_manifest
 from ingestion.security import (
     FileSizeLimitError,
     ParserSecurityError,
@@ -68,7 +73,6 @@ def test_safe_parse_rdf_success(tmp_path):
 
 
 def test_safe_parse_rdf_xxe(tmp_path):
-    # PyOxigraph uses a safe parser. We expect it to not leak file contents.
     xxe = tmp_path / "xxe.rdf"
     xxe.write_text("""<?xml version="1.0"?>
     <!DOCTYPE rdf:RDF [
@@ -80,17 +84,17 @@ def test_safe_parse_rdf_xxe(tmp_path):
       </rdf:Description>
     </rdf:RDF>
     """)
-    
+
     store = Store()
-    # It might parse successfully but ignore external entity, or raise error.
-    # PyOxigraph usually fails to parse SYSTEM entities or ignores them.
-    try:
+    with pytest.raises(ParserSecurityError):
         safe_parse_rdf(xxe, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
-        # If it parsed, the value should NOT be the contents of /etc/passwd
-        for t in store:
-            assert "root:x" not in str(t.object)
-    except ParserSecurityError:
-        pass  # Expected if parser rejects SYSTEM entity
+    assert len(store) == 0
+
+    fixture_xxe = Path(__file__).parent / "fixtures" / "xxe_attack.rdf"
+    fixture_store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(fixture_xxe, RdfFormat.RDF_XML, fixture_store, NamedNode("urn:test"))
+    assert len(fixture_store) == 0
 
 
 def test_safe_parse_rdf_billion_laughs(tmp_path):
@@ -108,11 +112,82 @@ def test_safe_parse_rdf_billion_laughs(tmp_path):
       </rdf:Description>
     </rdf:RDF>
     """)
-    
+
     store = Store()
-    try:
+    with pytest.raises(ParserSecurityError):
         safe_parse_rdf(bl, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
-    except ParserSecurityError:
-        pass
-    except Exception as e:  # noqa: BLE001
-        pytest.fail(f"Should not crash, expected ParserSecurityError or safe handling. Got: {e}")
+    assert len(store) == 0
+
+
+def test_safe_parse_rdf_flat_entity_expansion_bomb(tmp_path):
+    chunk = "A" * 3500
+    refs = "&chunk;" * 350
+    flat_bomb = tmp_path / "flat_bomb.rdf"
+    flat_bomb.write_text(f"""<?xml version="1.0"?>
+    <!DOCTYPE rdf:RDF [
+      <!ENTITY chunk "{chunk}">
+    ]>
+    <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <rdf:Description rdf:about="http://example.org/test">
+        <rdf:value>{refs}</rdf:value>
+      </rdf:Description>
+    </rdf:RDF>
+    """)
+
+    store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(flat_bomb, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
+    assert len(store) == 0
+
+
+def test_safe_parse_rdf_billion_laughs_fixture():
+    fixture_bl = Path(__file__).parent / "fixtures" / "billion_laughs.rdf"
+    store = Store()
+    with pytest.raises(ParserSecurityError):
+        safe_parse_rdf(fixture_bl, RdfFormat.RDF_XML, store, NamedNode("urn:test"))
+    assert len(store) == 0
+
+
+def test_safe_parse_rdf_allows_wine_and_food_entities(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parent.parent
+    wine_store = Store()
+    wine_count = safe_parse_rdf(
+        repo_root / "wine.rdf",
+        RdfFormat.RDF_XML,
+        wine_store,
+        NamedNode("urn:test:wine"),
+    )
+    assert wine_count > 0
+
+    food_store = Store()
+    food_count = safe_parse_rdf(
+        repo_root / "vendor" / "food.rdf",
+        RdfFormat.RDF_XML,
+        food_store,
+        NamedNode("urn:test:food"),
+    )
+    assert food_count > 0
+
+    result = build_store(repo_root / "config" / "rdf-sources.yaml", tmp_path / "wine-out")
+    assert result.triple_count == 3648
+
+
+def test_rdf_eol_attributes_and_food_import_checksum() -> None:
+    repo_root = Path(__file__).resolve().parent.parent
+    gitattributes = (repo_root / ".gitattributes").read_text(encoding="utf-8")
+    rules = {
+        " ".join(line.split())
+        for line in gitattributes.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert "*.rdf text eol=lf" in rules
+    assert "*.ttl text eol=lf" in rules
+    assert "*.owl text eol=lf" in rules
+
+    food_bytes = (repo_root / "vendor" / "food.rdf").read_bytes()
+    assert b"\r" not in food_bytes, (
+        "vendor/food.rdf must use LF line endings (re-checkout with .gitattributes eol=lf)"
+    )
+    manifest = load_source_manifest(repo_root / "config" / "rdf-sources.yaml")
+    food_iri = "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food"
+    assert manifest.imports.checksums[food_iri] == hashlib.sha256(food_bytes).hexdigest()

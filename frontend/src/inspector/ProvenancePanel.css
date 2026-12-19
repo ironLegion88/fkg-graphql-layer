@@ -136,14 +136,14 @@
 }
 
 .component-btn:hover {
-  color: #287b73;
+  color: #1d635c;
   text-decoration: underline;
 }
 
 .component-iri {
   font-family: monospace;
   font-size: 11px;
-  color: #7c8e88;
+  color: #567069;
   word-break: break-all;
 }
 
@@ -157,7 +157,7 @@
   border-radius: 4px;
   font-size: 11px;
   font-weight: 700;
-  color: #287b73;
+  color: #1d635c;
 }
 
 /* Lineage Details */

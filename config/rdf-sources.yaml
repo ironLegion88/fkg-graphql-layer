@@ -12,7 +12,7 @@ imports:
   local_mappings:
     "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food": "../vendor/food.rdf"
   checksums:
-    "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food": "64af31d99ee62f58b7daa18977bbb27973c67a717d5d6317f42400bd53504184"
+    "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food": "cd29d2d2eb0228792ab5552cbdb044ecc6457c998650ce8d7bdbed569bba261b"
   allowlist:
     - "http://www.w3.org/TR/2003/PR-owl-guide-20031209/food"
 reasoning_profile: rdfs-wine-parity

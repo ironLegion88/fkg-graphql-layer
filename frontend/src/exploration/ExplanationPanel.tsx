@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   HelpCircle,
@@ -15,6 +15,7 @@ import type { GraphRelationship, ExplanationResult } from '../interfaces/models'
 import { getExplanation } from '../api/graph'
 import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildProofTree } from '../views/treeBuilders'
+import { useFocusTrap } from '../accessibility/useFocusTrap'
 import './ExplanationPanel.css'
 
 export interface ExplanationPanelProps {
@@ -32,7 +33,11 @@ export const ExplanationPanel: React.FC<ExplanationPanelProps> = ({
   onClose,
   onNavigate,
 }) => {
-  const panelRef = useRef<HTMLDivElement>(null)
+  const panelRef = useFocusTrap<HTMLDivElement>({
+    isActive: isOpen,
+    onEscape: onClose,
+    initialFocusSelector: '.explanation-close-btn',
+  })
 
   const {
     data: explanation,
@@ -44,18 +49,6 @@ export const ExplanationPanel: React.FC<ExplanationPanelProps> = ({
     queryFn: () => (handle ? getExplanation(handle) : Promise.resolve(null)),
     enabled: isOpen && !!handle,
   })
-
-  // Handle Escape key to close
-  useEffect(() => {
-    if (!isOpen) return
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
 
   if (!isOpen) return null
 

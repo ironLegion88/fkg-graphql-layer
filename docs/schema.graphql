@@ -254,7 +254,7 @@ type Query {
   list_classes(limit: Int! = 100, offset: Int! = 0): [ClassInfoType!]!
   get_property_info(iri: String!): PropertyInfoType
   list_properties(limit: Int! = 100, offset: Int! = 0): [PropertyInfoType!]!
-  get_expansion_preview(id: ID!): ExpansionPreviewType!
+  get_expansion_preview(id: ID!, direction: TraversalDirection! = BOTH, relations: [String!] = null, include_inferred: Boolean! = true): ExpansionPreviewType!
   search(options: SearchInput!): SearchResultType!
   get_build_status: BuildStatusType!
   get_overview: OverviewData!

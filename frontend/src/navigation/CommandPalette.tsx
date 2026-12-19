@@ -192,6 +192,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type a command or search entities (e.g. Wine, Reset, Fit)..."
+            aria-label="Search commands or entities"
             aria-autocomplete="list"
             aria-controls="palette-items-list"
           />
@@ -208,7 +209,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         </div>
 
         {/* Palette Content List */}
-        <div ref={listRef} id="palette-items-list" className="palette-items-list" role="listbox">
+        <div
+          ref={listRef}
+          id="palette-items-list"
+          className="palette-items-list"
+          role="listbox"
+          aria-label="Command and entity results"
+          tabIndex={0}
+        >
           {filteredActions.length > 0 && (
             <div className="palette-section-title">Commands & Actions</div>
           )}

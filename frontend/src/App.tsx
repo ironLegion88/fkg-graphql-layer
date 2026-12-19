@@ -64,10 +64,12 @@ import CytoscapeGraph, { type GraphRendererHandle } from './graph/CytoscapeGraph
 import { ExpansionPreviewDialog } from './graph/ExpansionPreviewDialog'
 import {
   DEFAULT_VISIBLE_LIMITS,
+  entityFilterCursorKey,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
   mergeExpansion as mergeGraphExpansion,
   relationshipsForEntity,
+  type ExpansionFilterOptions,
   type ExpansionRecord,
   type GraphWorkspaceAction,
 } from './graph/state'
@@ -98,7 +100,7 @@ function App() {
     selectedId,
     selectedRelationship,
     undoRedoStack,
-    nextCursorByEntity,
+    nextCursorByFilter,
     pinnedNodeIds,
     notice,
     drillDownBreadcrumb,
@@ -382,6 +384,13 @@ function App() {
   }, [profile])
 
   const selectedEntity = selectedId ? graph.entities[selectedId] : undefined
+  const activeFilterOptions = useMemo<ExpansionFilterOptions>(
+    () => ({ direction, relations: selectedRelations, includeInferred }),
+    [direction, selectedRelations, includeInferred],
+  )
+  const activeSelectedCursor = selectedEntity
+    ? (nextCursorByFilter[entityFilterCursorKey(selectedEntity.id, activeFilterOptions)] ?? null)
+    : null
   const nodeCount = Object.keys(graph.entities).length
   const edgeCount = Object.keys(graph.relationships).length
   const inferredCount = useMemo(() => {
@@ -434,6 +443,11 @@ function App() {
     const reqId = nextRequestId()
     const controller = new AbortController()
     expandAbortRef.current = controller
+    const filterOptions: ExpansionFilterOptions = {
+      direction,
+      relations: selectedRelations,
+      includeInferred,
+    }
     setActiveExpansionId(reqId)
     dispatch({ type: 'BEGIN_INSPECT_ENTITY', entity, requestId: reqId })
     try {
@@ -441,7 +455,7 @@ function App() {
         expansionRequest(entity.id, null),
         controller.signal,
       )
-      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId })
+      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId, filterOptions })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -465,11 +479,17 @@ function App() {
     dir: TraversalDirection = direction,
     relations: string[] = selectedRelations,
     inferred: boolean = includeInferred,
+    preserveNotice = false,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
     expandAbortRef.current = controller
+    const filterOptions: ExpansionFilterOptions = {
+      direction: dir,
+      relations,
+      includeInferred: inferred,
+    }
     setActiveExpansionId(reqId)
     dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
     try {
@@ -483,7 +503,13 @@ function App() {
         },
         controller.signal,
       )
-      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId })
+      dispatch({
+        type: 'APPLY_EXPANSION',
+        expansion,
+        requestId: reqId,
+        filterOptions,
+        preserveNotice,
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -505,18 +531,40 @@ function App() {
     if (!selectedEntity) {
       return
     }
+    const targetEntity = selectedEntity
+    const targetFilter: ExpansionFilterOptions = {
+      direction,
+      relations: selectedRelations,
+      includeInferred,
+    }
+    const targetCursor =
+      nextCursorByFilter[entityFilterCursorKey(targetEntity.id, targetFilter)] ?? null
+
+    if (!forcePreview && targetCursor !== null) {
+      await performExpansion(
+        targetEntity.id,
+        targetCursor,
+        direction,
+        selectedRelations,
+        includeInferred,
+      )
+      return
+    }
+
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
     expandAbortRef.current = controller
-    const targetEntity = selectedEntity
-    const targetCursor = nextCursorByEntity[targetEntity.id] ?? null
     dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
     setIsPreviewLoading(true)
     setPreviewTargetEntity(targetEntity)
 
     try {
-      const preview = await getExpansionPreview(targetEntity.id, controller.signal)
+      const preview = await getExpansionPreview(
+        targetEntity.id,
+        targetFilter,
+        controller.signal,
+      )
       if (controller.signal.aborted || reqId !== expansionSeqRef.current) {
         return
       }
@@ -567,24 +615,150 @@ function App() {
 
   async function handleConfirmPreviewExpand(selectedGroups: PreviewGroup[]) {
     if (!previewTargetEntity) return
+    const targetEntity = previewTargetEntity
+    const previewSnapshot = expansionPreview
     setIsPreviewDialogOpen(false)
+    setPreviewTargetEntity(null)
+    setExpansionPreview(null)
 
-    // Extract selected relations - never add nodes for rejected predicates
+    if (selectedGroups.length === 0) {
+      return
+    }
+
+    const previewGroups = previewSnapshot?.groups ?? []
+    const allGroupsSelected =
+      previewGroups.length > 0 &&
+      previewGroups.every((pg) =>
+        selectedGroups.some((sg) => sg.relation === pg.relation && sg.direction === pg.direction),
+      )
+
+    if (allGroupsSelected) {
+      const activeCursor =
+        workspaceRef.current.nextCursorByFilter[
+          entityFilterCursorKey(targetEntity.id, {
+            direction,
+            relations: selectedRelations,
+            includeInferred,
+          })
+        ] ?? null
+      await performExpansion(
+        targetEntity.id,
+        activeCursor,
+        direction,
+        selectedRelations,
+        includeInferred,
+      )
+      return
+    }
+
     const chosenRelations = Array.from(new Set(selectedGroups.map((g) => g.relation)))
     const hasOutgoing = selectedGroups.some((g) => g.direction === 'OUTGOING' || g.direction === 'BOTH')
     const hasIncoming = selectedGroups.some((g) => g.direction === 'INCOMING' || g.direction === 'BOTH')
     const chosenDirection: TraversalDirection =
       hasOutgoing && hasIncoming ? 'BOTH' : hasOutgoing ? 'OUTGOING' : 'INCOMING'
 
-    await performExpansion(
-      previewTargetEntity.id,
-      null,
-      chosenDirection,
-      chosenRelations,
-      includeInferred,
-    )
-    setPreviewTargetEntity(null)
-    setExpansionPreview(null)
+    const leaksUnselected = previewGroups.some((pg) => {
+      const isSelected = selectedGroups.some(
+        (sg) => sg.relation === pg.relation && sg.direction === pg.direction,
+      )
+      if (isSelected || !chosenRelations.includes(pg.relation)) {
+        return false
+      }
+      return chosenDirection === 'BOTH' || pg.direction === 'BOTH' || chosenDirection === pg.direction
+    })
+
+    if (!leaksUnselected) {
+      setDirection(chosenDirection)
+      setSelectedRelations(chosenRelations)
+      const subsetCursor =
+        workspaceRef.current.nextCursorByFilter[
+          entityFilterCursorKey(targetEntity.id, {
+            direction: chosenDirection,
+            relations: chosenRelations,
+            includeInferred,
+          })
+        ] ?? null
+      await performExpansion(
+        targetEntity.id,
+        subsetCursor,
+        chosenDirection,
+        chosenRelations,
+        includeInferred,
+      )
+      return
+    }
+
+    const buckets: Array<{ direction: TraversalDirection; relations: string[] }> = []
+    for (const dir of ['OUTGOING', 'INCOMING', 'BOTH'] as const) {
+      const rels = Array.from(
+        new Set(selectedGroups.filter((g) => g.direction === dir).map((g) => g.relation)),
+      )
+      if (rels.length > 0) {
+        buckets.push({ direction: dir, relations: rels })
+      }
+    }
+
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    expandAbortRef.current = controller
+    setActiveExpansionId(reqId)
+    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
+
+    try {
+      for (let index = 0; index < buckets.length; index++) {
+        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
+        const currentGraph = workspaceRef.current.graph
+        if (
+          Object.keys(currentGraph.entities).length >= DEFAULT_VISIBLE_LIMITS.maxNodes ||
+          Object.keys(currentGraph.relationships).length >= DEFAULT_VISIBLE_LIMITS.maxEdges
+        ) {
+          break
+        }
+        const bucket = buckets[index]
+        const bucketFilter: ExpansionFilterOptions = {
+          direction: bucket.direction,
+          relations: bucket.relations,
+          includeInferred,
+        }
+        const bucketCursor =
+          workspaceRef.current.nextCursorByFilter[
+            entityFilterCursorKey(targetEntity.id, bucketFilter)
+          ] ?? null
+        const expansion = await expandGraph(
+          {
+            id: targetEntity.id,
+            cursor: bucketCursor,
+            direction: bucket.direction,
+            relations: bucket.relations,
+            includeInferred,
+          },
+          controller.signal,
+        )
+        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
+        dispatch({
+          type: 'APPLY_EXPANSION',
+          expansion,
+          requestId: reqId,
+          filterOptions: bucketFilter,
+          preserveNotice: index > 0,
+        })
+      }
+    } catch (err) {
+      if (isAbortError(err)) return
+      dispatch({
+        type: 'EXPANSION_FAILED',
+        requestId: reqId,
+        message: 'The graph service could not load relationships for this entity.',
+      })
+    } finally {
+      if (expandAbortRef.current === controller) {
+        expandAbortRef.current = null
+      }
+      if (reqId === expansionSeqRef.current) {
+        setActiveExpansionId(null)
+      }
+    }
   }
 
   function cancelMultiHop() {
@@ -677,6 +851,11 @@ function App() {
             expansion,
             requestId: reqId,
             pushHistory: false,
+            filterOptions: {
+              direction,
+              relations: selectedRelations,
+              includeInferred,
+            },
           })
 
           if (result.limitReached) {
@@ -891,7 +1070,6 @@ function App() {
   }, [handleRedo, handleUndo])
 
   function toggleRelation(relation: string) {
-    dispatch({ type: 'CLEAR_CURSORS' })
     setSelectedRelations((current) =>
       current.includes(relation)
         ? current.filter((value) => value !== relation)
@@ -900,12 +1078,10 @@ function App() {
   }
 
   function changeDirection(value: TraversalDirection) {
-    dispatch({ type: 'CLEAR_CURSORS' })
     setDirection(value)
   }
 
   function changeInferenceFilter(value: boolean) {
-    dispatch({ type: 'CLEAR_CURSORS' })
     setIncludeInferred(value)
   }
 
@@ -1455,7 +1631,7 @@ function App() {
           layoutName,
         }}
         limitReached={Boolean(notice?.includes('limit reached'))}
-        isTruncated={Boolean(selectedEntity && nextCursorByEntity[selectedEntity.id])}
+        isTruncated={Boolean(activeSelectedCursor)}
         viewMode={centerViewMode}
       />
 
@@ -1628,7 +1804,7 @@ function App() {
             }}
           >
             <span style={{ fontWeight: 600, color: '#334155' }}>Depth:</span>
-            <span style={{ color: '#0284c7', fontWeight: 700 }}>
+            <span style={{ color: '#0369a1', fontWeight: 700 }}>
               {traversalDepth} {traversalDepth === 1 ? 'hop' : 'hops'}
             </span>
           </div>
@@ -1759,7 +1935,7 @@ function App() {
           )}
           {isMultiHopMode && traversalDepth > 1
             ? `Expand (${traversalDepth} hops)`
-            : nextCursorByEntity[selectedEntity.id]
+            : activeSelectedCursor
               ? 'Load more'
               : 'Expand'}
         </button>

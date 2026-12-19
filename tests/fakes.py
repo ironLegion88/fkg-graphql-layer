@@ -112,8 +112,26 @@ class FakeGraphRepository:
         # Dummy implementation
         return SearchResult(entities=(), total_matches=0)
 
-    async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
-        return ExpansionPreview(entity_id=entity_id, total_count=0, groups=())
+    async def get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview:
+        matches = [
+            rel
+            for rel in self._matching_relationships(
+                entity_id,
+                TraversalOptions(
+                    direction=direction,
+                    relations=relations,
+                    include_inferred=include_inferred,
+                ),
+            )
+            if include_inferred or not rel.is_inferred
+        ]
+        return ExpansionPreview(entity_id=entity_id, total_count=len(matches), groups=())
 
     async def find_shortest_path(
         self,

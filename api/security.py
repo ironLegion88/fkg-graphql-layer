@@ -55,38 +55,51 @@ class GraphQLSafetyExtension(SchemaExtension):
         }
         
         field_count = [0]
-        max_depth_found = [0]
-        
-        def calculate_complexity(selection_set, current_depth, visited_fragments=None):
+        visit_steps = [0]
+
+        def calculate_complexity(
+            selection_set,
+            current_depth: int,
+            active_fragments: frozenset[str] = frozenset(),
+        ) -> None:
             if current_depth > self.max_depth:
                 raise ValueError("MAX_DEPTH")
-            
-            max_depth_found[0] = max(max_depth_found[0], current_depth)
 
-            if visited_fragments is None:
-                visited_fragments = set()
-                
             if not selection_set:
                 return
-                
+
             for selection in selection_set.selections:
                 if isinstance(selection, FieldNode):
                     field_count[0] += 1
                     if field_count[0] > self.max_fields:
                         raise ValueError("MAX_FIELDS")
                     if selection.selection_set:
-                        calculate_complexity(selection.selection_set, current_depth + 1, visited_fragments)
+                        calculate_complexity(
+                            selection.selection_set,
+                            current_depth + 1,
+                            active_fragments,
+                        )
                 elif isinstance(selection, FragmentSpreadNode):
                     frag_name = selection.name.value
-                    if frag_name in visited_fragments:
+                    if frag_name in active_fragments:
                         continue
-                    visited_fragments.add(frag_name)
+                    visit_steps[0] += 1
+                    if visit_steps[0] > self.max_fields * 10:
+                        raise ValueError("MAX_FIELDS")
                     frag_def = fragments.get(frag_name)
                     if frag_def and frag_def.selection_set:
-                        calculate_complexity(frag_def.selection_set, current_depth, visited_fragments)
+                        calculate_complexity(
+                            frag_def.selection_set,
+                            current_depth,
+                            active_fragments | {frag_name},
+                        )
                 elif isinstance(selection, InlineFragmentNode):
                     if selection.selection_set:
-                        calculate_complexity(selection.selection_set, current_depth, visited_fragments)
+                        calculate_complexity(
+                            selection.selection_set,
+                            current_depth,
+                            active_fragments,
+                        )
 
         try:
             if operation_ast.selection_set:

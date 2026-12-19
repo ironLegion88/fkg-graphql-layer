@@ -173,3 +173,44 @@ async def test_expand_graph_returns_cursor_pages(
     assert len(first.relationships) == 1
     assert first.page_info.truncated is True
     assert second.nodes[0].id != first.nodes[0].id
+
+
+async def test_get_expansion_preview_respects_filters(
+    repository: OxigraphGraphRepository,
+) -> None:
+    wine_id = f"{WINE}DemoWine"
+    other_region_id = f"{WINE}OtherRegion"
+
+    outgoing_maker = await repository.get_expansion_preview(
+        wine_id,
+        direction=TraversalDirection.OUTGOING,
+        relations=("hasMaker",),
+    )
+    assert outgoing_maker.total_count == 1
+    assert [(g.relation, g.direction, g.count) for g in outgoing_maker.groups] == [
+        ("hasMaker", TraversalDirection.OUTGOING, 1)
+    ]
+
+    incoming_only = await repository.get_expansion_preview(
+        wine_id,
+        direction=TraversalDirection.INCOMING,
+    )
+    assert incoming_only.total_count == 0
+    assert incoming_only.groups == ()
+
+    with_inferred = await repository.get_expansion_preview(
+        other_region_id,
+        direction=TraversalDirection.OUTGOING,
+        relations=("adjacentRegion",),
+        include_inferred=True,
+    )
+    assert with_inferred.total_count == 1
+
+    without_inferred = await repository.get_expansion_preview(
+        other_region_id,
+        direction=TraversalDirection.OUTGOING,
+        relations=("adjacentRegion",),
+        include_inferred=False,
+    )
+    assert without_inferred.total_count == 0
+    assert without_inferred.groups == ()

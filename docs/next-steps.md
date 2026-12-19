@@ -12,7 +12,7 @@ Handed to the next agent in `docs/next-agent-prompt.md`. All three are needed wh
 |---|---|---|---|
 | 1 | Bring `sprint-2/cytoscape` into `main` through a pull request and a merge commit | `origin/main` has the work, CI on `main` is green or explained | **Done** (`PR #2` merged into `main` at `a0de6d8`) |
 | 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Done** (`PR #4` merged into `main` at `9f68df0`) |
-| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Open for merge** (`PR #6` on `fix/5-remediation-slice-1`, `Closes #5`) |
+| 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Done** (`PR #6` merged into `main` at `9d39051`) |
 
 ## 2. Only the owner can do these
 
@@ -23,16 +23,16 @@ Handed to the next agent in `docs/next-agent-prompt.md`. All three are needed wh
 
 In the order I would take them. Root-cause IDs refer to the status report, section 2.
 
-1. **C3, "Load more":** keep a cursor per entity and filter set so page two is reachable. (Multi-hop waits on decision 4 below.)
-2. **C13, accessibility:** fix contrast, name the command-palette input, add focus traps to the explanation and session dialogs; fail the axe test on serious violations.
-3. **C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py:218`, with a test that builds using the `hermit` profile. Cheap whatever is decided about reasoning.
-4. **C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion.
-5. **C8, limits and errors:** fix the fragment bypass in `api/security.py:81-83`; map every exception to a stable error code.
+1. **[Done in slice 2] C3, "Load more":** keep a cursor per entity and filter set so page two is reachable. (Remaining: multi-hop waits on decision 4 below.)
+2. **[Done in slice 2] C13, accessibility:** fix contrast, name the command-palette input, add focus traps to the explanation and session dialogs; fail the axe test on serious violations. (Remaining: moderate `region` landmarks and canvas node keyboard navigation.)
+3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Remaining: consistency/validation reporting and explanations wait on decisions 1–2 below.)
+4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
+5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: auth waits on decision 3 below; rate/size limits and telemetry operation name remain.)
 6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
 7. **C9 and C14, inert controls and value drift:** wire or remove each dead control; align the property-kind vocabulary between API and UI.
 8. **C4, semantic placeholders:** real kinds, asserted versus inferred types by graph, restrictions, annotations, literal values. Large; plan it separately.
-9. **CI:** add ESLint and the browser tests, pin ruff, widen the branch triggers.
-10. **Tests that cannot fail:** remove the `try/except: pass` patterns in `tests/test_serialization.py` and `tests/test_parser_security.py`.
+9. **CI:** add ESLint and the browser tests, widen the branch triggers.
+10. **[Done in slice 2] Tests that cannot fail:** remove the `try/except: pass` patterns in `tests/test_serialization.py` and `tests/test_parser_security.py`.
 
 ## 4. Parked decisions
 

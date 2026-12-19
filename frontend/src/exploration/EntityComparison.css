@@ -19,7 +19,7 @@
 }
 
 .comparison-header-icon {
-  color: #059669;
+  color: #047857;
 }
 
 .comparison-title {
@@ -32,7 +32,7 @@
 .comparison-subtitle {
   margin: 2px 0 0 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
 }
 
 .comparison-close-btn {
@@ -40,7 +40,7 @@
   background: transparent;
   font-size: 1.4rem;
   line-height: 1;
-  color: #94a3b8;
+  color: #475569;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 6px;
@@ -91,7 +91,7 @@
   padding: 4px 10px;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #0284c7;
+  color: #0369a1;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -185,7 +185,7 @@
 .unpin-btn {
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: #475569;
   cursor: pointer;
   padding: 2px;
   display: inline-flex;
@@ -199,7 +199,7 @@
 .pinned-empty-hint {
   margin: 0;
   font-size: 0.75rem;
-  color: #64748b;
+  color: #475569;
   font-style: italic;
 }
 
@@ -309,7 +309,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #059669;
+  background: #047857;
   color: #ffffff;
   border: none;
   border-radius: 8px;
@@ -322,11 +322,11 @@
 }
 
 .compare-run-btn:hover:not(:disabled) {
-  background: #047857;
+  background: #065f46;
 }
 
 .compare-run-btn:disabled {
-  background: #94a3b8;
+  background: #64748b;
   cursor: not-allowed;
   opacity: 0.7;
 }
@@ -350,7 +350,7 @@
   gap: 10px;
   padding: 28px;
   text-align: center;
-  color: #64748b;
+  color: #475569;
   font-size: 0.875rem;
 }
 
@@ -376,7 +376,7 @@
 .comparison-empty-state p {
   margin: 0;
   font-size: 0.8125rem;
-  color: #64748b;
+  color: #475569;
   max-width: 480px;
 }
 
@@ -569,7 +569,7 @@
 .no-items-copy {
   margin: 4px 0 0 0;
   font-size: 0.75rem;
-  color: #94a3b8;
+  color: #475569;
   font-style: italic;
 }
 
@@ -601,7 +601,7 @@
 }
 
 .neighbor-icon {
-  color: #059669;
+  color: #047857;
 }
 
 .comparison-tree-wrapper {

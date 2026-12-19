@@ -20,7 +20,12 @@ from domain.models import (
 )
 from domain.ontology_profile import OntologyPackage
 from domain.ports import GraphRepository
-from services.exceptions import EntityNotFoundError, InvalidTraversalError
+from services.exceptions import (
+    EntityNotFoundError,
+    InvalidCursorError,
+    InvalidPredicateError,
+    InvalidTraversalError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,9 +103,28 @@ class GraphService:
         await self.get_entity(entity_id)
         return await self._repository.get_neighbors(entity_id)
 
-    async def get_expansion_preview(self, entity_id: str) -> ExpansionPreview:
+    async def get_expansion_preview(
+        self,
+        entity_id: str,
+        direction: TraversalDirection = TraversalDirection.BOTH,
+        relations: tuple[str, ...] = (),
+        include_inferred: bool = True,
+    ) -> ExpansionPreview:
         await self.get_entity(entity_id)
-        return await self._repository.get_expansion_preview(entity_id)
+        requested = [r.strip() for r in relations if r.strip()]
+        traversable = self._profile.predicates.traversable_predicates
+        for req in requested:
+            if req not in traversable:
+                raise InvalidPredicateError(
+                    f"Relation '{req}' is not a traversable predicate in the active profile"
+                )
+        normalized_relations = tuple(dict.fromkeys(requested))
+        return await self._repository.get_expansion_preview(
+            entity_id,
+            direction,
+            normalized_relations,
+            include_inferred,
+        )
 
     async def get_relationships(self, entity_id: str) -> list[GraphRelationship]:
         """Return labelled edges touching an entity in either graph direction."""
@@ -119,13 +143,20 @@ class GraphService:
         try:
             return await self._repository.expand_graph(entity_id, traversal, deadline)
         except ValueError as error:
+            if "cursor" in str(error).lower():
+                raise InvalidCursorError(str(error)) from error
             raise InvalidTraversalError(str(error)) from error
 
     async def expand(self, entity_id: str, relation: str, deadline: float | None = None) -> list[GraphEntity]:
-        if not relation.strip():
+        normalized = relation.strip()
+        if not normalized:
             return []
+        if normalized not in self._profile.predicates.traversable_predicates:
+            raise InvalidPredicateError(
+                f"Relation '{normalized}' is not a traversable predicate in the active profile"
+            )
         await self.get_entity(entity_id)
-        return await self._repository.expand(entity_id, relation.strip(), deadline)
+        return await self._repository.expand(entity_id, normalized, deadline)
 
     async def find_path(
         self,
@@ -180,7 +211,9 @@ self, region_id: str) -> list[GraphEntity]:
         traversable = self._profile.predicates.traversable_predicates
         for req in requested:
             if req not in traversable:
-                raise InvalidTraversalError(f"Relation '{req}' is not a traversable predicate in the active profile")
+                raise InvalidPredicateError(
+                    f"Relation '{req}' is not a traversable predicate in the active profile"
+                )
 
         relations = tuple(dict.fromkeys(requested))
         return replace(
