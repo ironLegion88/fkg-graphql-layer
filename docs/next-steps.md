@@ -23,7 +23,7 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
 
 1. **[Done in slice 2] C3, "Load more":** keep a cursor per entity and filter set so page two is reachable. (Remaining: multi-hop waits on decision 4 below.)
 2. **[Done in slice 2] C13, accessibility:** fix contrast, name the command-palette input, add focus traps to the explanation and session dialogs; fail the axe test on serious violations. (Remaining: moderate `region` landmarks and canvas node keyboard navigation.)
-3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Remaining: consistency and validation reporting and explanations wait on decisions 1 and 2 below.)
+3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Slice 3a: `hermit` builds now record `"consistent"` in the build manifest and the HermiT artefact triple is dropped. Remaining: validation reporting, mapping a failing worker to "inconsistent", and explanations wait on decisions 1 and 2 below.)
 4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
 5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: authentication waits on decision 3 below; rate and size limits and the telemetry operation name remain.)
 6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
