@@ -197,7 +197,7 @@ export function mockGraphQLResponse(
           list_classes: [
             {
               iri: 'http://foodkg.org/ontology/food#Recipe',
-              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Recipe', prefix: 'food', local_name: 'Recipe' },
+              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Recipe', prefix: 'food', local_name: 'Recipe', namespace: null },
               label: 'Recipe',
               direct_parents: ['http://www.w3.org/2002/07/owl#Thing'],
               all_ancestors: ['http://www.w3.org/2002/07/owl#Thing'],
@@ -206,11 +206,12 @@ export function mockGraphQLResponse(
               equivalent_classes: [],
               disjoint_classes: [],
               instance_count: 500,
+              annotations: [],
               restrictions: [],
             },
             {
               iri: 'http://foodkg.org/ontology/food#Dish',
-              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Dish', prefix: 'food', local_name: 'Dish' },
+              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Dish', prefix: 'food', local_name: 'Dish', namespace: null },
               label: 'Dish',
               direct_parents: ['http://www.w3.org/2002/07/owl#Thing'],
               all_ancestors: ['http://www.w3.org/2002/07/owl#Thing'],
@@ -219,11 +220,12 @@ export function mockGraphQLResponse(
               equivalent_classes: [],
               disjoint_classes: [],
               instance_count: 100,
+              annotations: [],
               restrictions: [],
             },
             {
               iri: 'http://foodkg.org/ontology/food#Ingredient',
-              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Ingredient', prefix: 'food', local_name: 'Ingredient' },
+              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#Ingredient', prefix: 'food', local_name: 'Ingredient', namespace: null },
               label: 'Ingredient',
               direct_parents: ['http://www.w3.org/2002/07/owl#Thing'],
               all_ancestors: ['http://www.w3.org/2002/07/owl#Thing'],
@@ -232,6 +234,7 @@ export function mockGraphQLResponse(
               equivalent_classes: [],
               disjoint_classes: [],
               instance_count: 200,
+              annotations: [],
               restrictions: [],
             },
           ],
@@ -245,25 +248,33 @@ export function mockGraphQLResponse(
           list_properties: [
             {
               iri: 'http://foodkg.org/ontology/food#hasIngredient',
-              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasIngredient', prefix: 'food', local_name: 'hasIngredient' },
+              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasIngredient', prefix: 'food', local_name: 'hasIngredient', namespace: null },
               label: 'has ingredient',
               property_kind: 'ObjectProperty',
               domains: ['http://foodkg.org/ontology/food#Recipe'],
               ranges: ['http://foodkg.org/ontology/food#Ingredient'],
               inverse_of: null,
+              equivalent_properties: [],
+              sub_properties: [],
+              super_properties: [],
               characteristics: [],
               usage_count: 2500,
+              annotations: [],
             },
             {
               iri: 'http://foodkg.org/ontology/food#hasCuisine',
-              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasCuisine', prefix: 'food', local_name: 'hasCuisine' },
+              compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasCuisine', prefix: 'food', local_name: 'hasCuisine', namespace: null },
               label: 'has cuisine',
               property_kind: 'ObjectProperty',
               domains: ['http://foodkg.org/ontology/food#Recipe'],
               ranges: ['http://foodkg.org/ontology/food#Cuisine'],
               inverse_of: null,
+              equivalent_properties: [],
+              sub_properties: [],
+              super_properties: [],
               characteristics: [],
               usage_count: 500,
+              annotations: [],
             },
           ],
         },
@@ -417,8 +428,6 @@ export function mockGraphQLResponse(
               ],
             } : null,
             visited_nodes: 14,
-            execution_time_ms: 12.5,
-            truncated: false,
           },
         },
       };
@@ -426,8 +435,6 @@ export function mockGraphQLResponse(
 
   if (query.includes('CompareEntities') || query.includes('compare_entities') || query.includes('compare(')) {
     const compData = {
-      entity_a: mockEntities.recipeBiryani,
-      entity_b: mockEntities.dishBiryani,
       common_types: ['http://foodkg.org/ontology/food#CulinaryEntity'],
       unique_types_a: ['http://foodkg.org/ontology/food#Recipe'],
       unique_types_b: ['http://foodkg.org/ontology/food#Dish'],
@@ -439,7 +446,6 @@ export function mockGraphQLResponse(
     return {
         data: {
           compare: compData,
-          compare_entities: compData,
         },
       };
   }
@@ -449,16 +455,22 @@ export function mockGraphQLResponse(
     const unavailable = handle === 'unavailable';
     return {
         data: {
-          get_explanation: unavailable ? null : {
-            handle,
-            is_inferred: true,
-            rule_name: 'rdfs:subClassOf-transitivity',
-            explanation_text: 'Entity is inferred to belong to Hyderabadi Cuisine via recipe inheritance.',
-            proof_steps: [
-              'Fact 1: Recipe hasCuisine Hyderabadi',
-              'Fact 2: Hyderabadi is SubCuisine of Indian',
-            ],
-          },
+          get_explanation: unavailable
+            ? {
+                available: false,
+                proof_steps: [],
+                reasoner: null,
+                message: 'No explanation is available for this inference.',
+              }
+            : {
+                available: true,
+                proof_steps: [
+                  'Fact 1: Recipe hasCuisine Hyderabadi',
+                  'Fact 2: Hyderabadi is SubCuisine of Indian',
+                ],
+                reasoner: 'HermiT',
+                message: null,
+              },
         },
       };
   }
