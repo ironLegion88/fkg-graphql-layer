@@ -1,63 +1,204 @@
-name: CI Pipeline
+name: CI
 
 on:
   push:
-    branches:
-      - main
-      - sprint-1/*
-      - sprint-2/*
+    branches: [main]
   pull_request:
-    branches:
-      - main
-      - sprint-1/*
-      - sprint-2/*
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   backend:
-    name: Backend Tests & Lint
+    name: backend (py${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.15']
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
-
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev] ruff==0.16.8
+      - run: ruff check .
+      - run: pytest
+      - name: Report Strawberry version
+        if: always()
+        run: pip show strawberry-graphql | head -2
 
-      - name: Run Ruff Lint
-        run: |
-          ruff check .
-
-      - name: Run Backend Tests
-        run: |
-          pytest
-
-  frontend:
-    name: Frontend Build & Tests
+  frontend-unit:
+    name: frontend-unit
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
 
-      - name: Install frontend dependencies
+  frontend-lint:
+    name: frontend-lint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: frontend
-        run: npm ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx eslint .
 
-      - name: Run Frontend Tests
+  frontend-build:
+    name: frontend-build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: frontend
-        run: npm test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
 
-      - name: Build Frontend
+  e2e-real-backend:
+    name: e2e-real-backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
         working-directory: frontend
-        run: npm run build
+    env:
+      PYTHON_BIN: python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install backend
+        working-directory: .
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=real-backend
+      - name: Summarize test counts
+        if: always()
+        run: |
+          node -e "
+          const fs = require('fs');
+          const file = 'playwright-report/report.json';
+          if (!fs.existsSync(file)) { process.exit(0); }
+          const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const flaky = [];
+          const walk = (suite) => {
+            for (const spec of suite.specs ?? []) {
+              if (spec.tests.some((t) => t.status === 'flaky')) flaky.push(spec.title);
+            }
+            for (const child of suite.suites ?? []) walk(child);
+          };
+          report.suites.forEach(walk);
+          const s = report.stats;
+          const lines = [
+            '### ' + process.env.JOB_NAME,
+            'expected: ' + s.expected + ', unexpected: ' + s.unexpected + ', flaky: ' + s.flaky + ', skipped: ' + s.skipped,
+            ...flaky.map((t) => '- retried: ' + t),
+          ];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          "
+        env:
+          JOB_NAME: ${{ github.job }}
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ github.job }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
+
+  e2e-chromium:
+    name: e2e-chromium
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=chromium
+      - name: Summarize test counts
+        if: always()
+        run: |
+          node -e "
+          const fs = require('fs');
+          const file = 'playwright-report/report.json';
+          if (!fs.existsSync(file)) { process.exit(0); }
+          const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const flaky = [];
+          const walk = (suite) => {
+            for (const spec of suite.specs ?? []) {
+              if (spec.tests.some((t) => t.status === 'flaky')) flaky.push(spec.title);
+            }
+            for (const child of suite.suites ?? []) walk(child);
+          };
+          report.suites.forEach(walk);
+          const s = report.stats;
+          const lines = [
+            '### ' + process.env.JOB_NAME,
+            'expected: ' + s.expected + ', unexpected: ' + s.unexpected + ', flaky: ' + s.flaky + ', skipped: ' + s.skipped,
+            ...flaky.map((t) => '- retried: ' + t),
+          ];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          "
+        env:
+          JOB_NAME: ${{ github.job }}
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-${{ github.job }}
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          if-no-files-found: ignore
