@@ -339,4 +339,96 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('Provenance')
     expect(html).toContain('Consistency')
   })
+
+  it('InspectorPanel and ResourceInspector do not treat ClassicWine individual as a class', () => {
+    const classicWine: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/ClassicWine',
+      semantic_kind: 'NAMED_INDIVIDUAL',
+      asserted_types: ['http://example.org/ClassicWine'],
+      inferred_types: [],
+      annotations: [],
+    }
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(['resource-metadata', classicWine.iri], classicWine)
+    const panelHtml = renderToString(
+      <QueryClientProvider client={queryClient}>
+        <InspectorPanel selectedId={classicWine.iri} />
+      </QueryClientProvider>,
+    )
+    expect(panelHtml).toMatch(/id="tab-resource"[^>]*aria-selected="true"/)
+    expect(panelHtml).toMatch(/id="tab-class"[^>]*aria-selected="false"/)
+
+    const resourceHtml = renderToString(
+      <ResourceInspector metadata={classicWine} onInspectClass={() => {}} />,
+    )
+    expect(resourceHtml).not.toContain('Class View')
+  })
+
+  it('InspectorPanel does not auto-open Property tab for annotation or RDF properties', () => {
+    for (const kind of ['ANNOTATION_PROPERTY', 'RDF_PROPERTY']) {
+      const propMeta: ResourceMetadata = {
+        ...mockResourceMetadata,
+        iri: `http://example.org/${kind}`,
+        semantic_kind: kind,
+        asserted_types: [`http://example.org/${kind}`],
+        inferred_types: [],
+        annotations: [],
+      }
+      const queryClient = createTestQueryClient()
+      queryClient.setQueryData(['resource-metadata', propMeta.iri], propMeta)
+      const panelHtml = renderToString(
+        <QueryClientProvider client={queryClient}>
+          <InspectorPanel selectedId={propMeta.iri} />
+        </QueryClientProvider>,
+      )
+      expect(panelHtml).toMatch(/id="tab-resource"[^>]*aria-selected="true"/)
+      expect(panelHtml).toMatch(/id="tab-property"[^>]*aria-selected="false"/)
+    }
+  })
+
+  it('ResourceInspector blocks unsafe URLs in img src and a href', () => {
+    const unsafeMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'javascript:alert(1)//x.png', language: null },
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/thumbnail', value: 'data:image/svg+xml,<svg/>', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'JaVaScRiPt:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '  https://example.org/leading-space', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '\u0001javascript:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'java\tscript:alert(1)', language: null },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={unsafeMeta} />)
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('<a ')
+  })
+
+  it('ResourceInspector renders sourceUrl ending in .jpg as a safe link, not an image', () => {
+    const sourceUrlImageMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'https://example.org/recipes/photo.jpg',
+          language: null,
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={sourceUrlImageMeta} />)
+    expect(html).not.toContain('<img')
+    expect(html).toContain('href="https://example.org/recipes/photo.jpg"')
+    expect(html).toContain('rel="noopener noreferrer"')
+  })
+
+  it('ResourceInspector reports no source graph recorded when provenance is empty', () => {
+    const emptyProvMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      source_graphs: [],
+      build_id: null,
+    }
+    const html = renderToString(<ResourceInspector metadata={emptyProvMeta} />)
+    expect(html).toContain('No source graph recorded')
+    expect(html).not.toContain('Default store graph')
+  })
 })
