@@ -56,6 +56,9 @@ export function getNodeStyling(
     shape = 'diamond'
   } else if (
     kind === 'property' ||
+    kind === 'object_property' ||
+    kind === 'datatype_property' ||
+    kind === 'annotation_property' ||
     kind === 'objectproperty' ||
     kind === 'datatypeproperty' ||
     kind === 'annotationproperty'

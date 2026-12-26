@@ -189,19 +189,19 @@
   text-transform: capitalize;
 }
 
-.kind-objectproperty {
+.kind-object_property {
   background: #eef3fc;
   color: #2c5282;
   border: 1px solid #c7d8f5;
 }
 
-.kind-datatypeproperty {
+.kind-datatype_property {
   background: #fdf5e9;
   color: #8c5b16;
   border: 1px solid #eed5b0;
 }
 
-.kind-annotationproperty {
+.kind-annotation_property {
   background: #f7eefc;
   color: #6b21a8;
   border: 1px solid #e0c2f7;

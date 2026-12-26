@@ -150,15 +150,14 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
     const status: PathStatus = result.status
 
     switch (status) {
-      case 'SUCCESS':
-      case 'FOUND': {
+      case 'SUCCESS': {
         if (!result.path || result.path.entities.length === 0) {
           return (
             <div className="path-outcome-card outcome-no-path" data-testid="path-outcome-empty">
               <Ban size={20} className="outcome-icon" aria-hidden="true" />
               <div>
                 <h4>No Path Discovered</h4>
-                <p>Path query returned FOUND status but no intermediate entities were provided.</p>
+                <p>Path query returned SUCCESS status but no intermediate entities were provided.</p>
               </div>
             </div>
           )
