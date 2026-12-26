@@ -229,3 +229,136 @@ async def test_aggregate_counts_match_per_quad_counts_across_graphs(tmp_path: Pa
     assert prop_info is not None
     assert class_info.instance_count == expected_class_count
     assert prop_info.usage_count == expected_prop_count
+
+
+@pytest.mark.parametrize("slot", ["classes", "properties", "overview"])
+async def test_cancelled_cache_fill_prevents_overlapping_retry(slot: str) -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+    counter_lock = threading.Lock()
+    in_flight = 0
+    max_in_flight = 0
+    start_count = 0
+
+    def block_until_released() -> None:
+        nonlocal in_flight, max_in_flight, start_count
+        with counter_lock:
+            in_flight += 1
+            start_count += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            started.set()
+        try:
+            release.wait(timeout=2.0)
+        finally:
+            with counter_lock:
+                in_flight -= 1
+
+    class _BlockingSemanticRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            if slot == "classes":
+                await asyncio.to_thread(block_until_released)
+            return list(self.classes[offset : offset + limit])
+
+        async def list_properties(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[PropertyInfo]:
+            if slot == "properties":
+                await asyncio.to_thread(block_until_released)
+            return list(self.properties[offset : offset + limit])
+
+        async def get_inter_class_edges(
+            self,
+            class_iris: set[str],
+            limit: int = 500,
+            deadline: float | None = None,
+        ) -> list[tuple[str, str, str, int]]:
+            if slot == "overview":
+                await asyncio.to_thread(block_until_released)
+            return list(self.edges[:limit])
+
+    service = OntologyService(_BlockingSemanticRepo(), profile, build_id=f"build-{slot}")
+
+    async def invoke():
+        if slot == "classes":
+            return await service.list_classes(limit=10, offset=0)
+        if slot == "properties":
+            return await service.list_properties(limit=10, offset=0)
+        return await service.get_overview()
+
+    first = asyncio.create_task(invoke())
+    while not started.is_set():
+        await asyncio.sleep(0.005)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    second = asyncio.create_task(invoke())
+    await asyncio.sleep(0.05)
+    try:
+        assert max_in_flight == 1
+        assert start_count == 1
+        assert not second.done()
+    finally:
+        release.set()
+    await second
+    assert max_in_flight == 1
+    assert start_count == 1
+
+
+async def test_abandoned_cache_fill_exception_is_retrieved() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def fail_after_release() -> None:
+        started.set()
+        release.wait(timeout=2.0)
+        raise RuntimeError("background fill failed")
+
+    class _FailingSemanticRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            await asyncio.to_thread(fail_after_release)
+            return []
+
+    service = OntologyService(_FailingSemanticRepo(), profile, build_id="build-err")
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, object]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    try:
+        task = asyncio.create_task(service.list_classes(limit=10, offset=0))
+        while not started.is_set():
+            await asyncio.sleep(0.005)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        release.set()
+        await asyncio.sleep(0.05)
+        import gc
+
+        gc.collect()
+        await asyncio.sleep(0.01)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert "build-err" not in service._classes_cache
+    assert not unhandled, unhandled
