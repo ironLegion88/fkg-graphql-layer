@@ -366,14 +366,21 @@ function App() {
     profile?.build_id,
   ])
 
-  // Global keyboard shortcuts: Ctrl+S (Save), Ctrl+O (Open/Restore)
+  // Global keyboard shortcuts: Ctrl+K (Palette), Ctrl+S (Save), Ctrl+O (Open/Restore)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setIsCommandPaletteOpen(true)
+        return
+      }
+
       const target = e.target as HTMLElement | null
       const isInput =
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable)
 
       if (isInput) return
@@ -386,9 +393,6 @@ function App() {
         e.preventDefault()
         setSessionManagerTab('restore')
         setIsSessionManagerOpen(true)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setIsCommandPaletteOpen(true)
       }
     }
     window.addEventListener('keydown', handleKeyDown)
