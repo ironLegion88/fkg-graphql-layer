@@ -24,8 +24,8 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (229 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 191, Playwright 32 mocked + 16 real-backend)
+├── tests/                  pytest (251 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 196, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -259,7 +259,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (229 in total), so parametrised cases count separately.
+Counts are collected test items (251 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -294,15 +294,15 @@ Counts are collected test items (229 in total), so parametrised cases count sepa
 | `test_semantic_models.py` | 4 | Dataclasses |
 | `test_generate_wine_labels.py` | 2 | Label script |
 | `shared/test_conformance.py` | 9 | Response key shapes vs `shared/graphql_fixtures.py` |
-| `test_search_bounds.py` | 6 | Search label/IRI matching and paging on a real temporary store |
-| `test_traversal_bounds.py` | 13 | Lazy hub paging, path budget, deadlines and bounded comparison on a real temporary store |
-| `test_argument_validation.py` | 18 | Limit, offset, list-length and query-length validation |
-| `test_ontology_service.py` | 3 | Sorted class lists and SPARQL aggregate counts |
-| `test_ontology_service_cache.py` | 4 | Build-keyed overview/list caching and interrupted fills |
+| `test_search_bounds.py` | 14 | Search label/IRI matching, split alternate-label queries, urn/scheme rules, deadlines, and paging on a real temporary store |
+| `test_traversal_bounds.py` | 20 | Lazy hub paging, edge limits, path budget, deadlines and bounded comparison on a real temporary store |
+| `test_argument_validation.py` | 19 | Limit, offset, list-length, query-length validation and sorted class/property listings |
+| `test_ontology_service.py` | 4 | Sorted class lists, SPARQL aggregate counts and mid-method deadlines |
+| `test_ontology_service_cache.py` | 9 | Build-keyed overview/list caching, shielded cancellation and category resolution |
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
 
-### Frontend unit tests (vitest, 191 tests in 19 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 196 tests in 20 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts` with 21 tests, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 
