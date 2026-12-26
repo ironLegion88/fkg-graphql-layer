@@ -13,7 +13,6 @@ const iri = mockEntities.recipeBiryani.id
 
 const variableTable: Record<keyof typeof graphDocuments, Record<string, unknown>> = {
   GetActiveProfile: {},
-  SearchEntities: { query: 'biryani' },
   ExpandGraph: { id: iri, direction: 'BOTH', includeInferred: true },
   ListClasses: { limit: 10, offset: 0 },
   ListProperties: { limit: 10, offset: 0 },

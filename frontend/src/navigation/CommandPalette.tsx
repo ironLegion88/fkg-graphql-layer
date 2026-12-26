@@ -8,7 +8,7 @@ import {
   LoaderCircle,
   CornerDownLeft,
 } from 'lucide-react'
-import { searchEntities, entityKind } from '../api/graph'
+import { advancedSearch, entityKind, MAX_SEARCH_QUERY_LENGTH } from '../api/graph'
 import type { GraphEntity } from '../interfaces/models'
 import { useFocusTrap } from '../accessibility/useFocusTrap'
 import './CommandPalette.css'
@@ -51,7 +51,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // Entity search query
   const { data: searchResults = [], isFetching } = useQuery({
     queryKey: ['cmd-palette-search', deferredQuery],
-    queryFn: () => searchEntities(deferredQuery),
+    queryFn: async () => (await advancedSearch({ query: deferredQuery, limit: 10 })).entities,
     enabled: isOpen && deferredQuery.length >= 2,
   })
 
@@ -190,6 +190,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             className="palette-input"
             value={query}
+            maxLength={MAX_SEARCH_QUERY_LENGTH}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Type a command or search entities (e.g. Wine, Reset, Fit)..."
             aria-label="Search commands or entities"

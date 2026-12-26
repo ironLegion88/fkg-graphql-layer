@@ -15,7 +15,7 @@ import {
   ListFilter,
 } from 'lucide-react'
 import type { GraphEntity, ComparisonResult } from '../interfaces/models'
-import { compareEntities, searchEntities } from '../api/graph'
+import { advancedSearch, compareEntities, MAX_SEARCH_QUERY_LENGTH } from '../api/graph'
 import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildComparisonTree } from '../views/treeBuilders'
 import './EntityComparison.css'
@@ -80,8 +80,11 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingA(true)
       try {
-        const results = await searchEntities(searchAQuery.trim())
-        setSearchResultsA(results.slice(0, 6))
+        const result = await advancedSearch({
+          query: searchAQuery.trim(),
+          limit: 6,
+        })
+        setSearchResultsA(result.entities.slice(0, 6))
       } catch {
         setSearchResultsA([])
       } finally {
@@ -99,8 +102,11 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingB(true)
       try {
-        const results = await searchEntities(searchBQuery.trim())
-        setSearchResultsB(results.slice(0, 6))
+        const result = await advancedSearch({
+          query: searchBQuery.trim(),
+          limit: 6,
+        })
+        setSearchResultsB(result.entities.slice(0, 6))
       } catch {
         setSearchResultsB([])
       } finally {
@@ -270,6 +276,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
                 type="text"
                 className="slot-input"
                 placeholder="Search or enter Entity A..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={searchAQuery}
                 onChange={(e) => {
                   const val = e.target.value
@@ -330,6 +337,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
                 type="text"
                 className="slot-input"
                 placeholder="Search or enter Entity B..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={searchBQuery}
                 onChange={(e) => {
                   const val = e.target.value

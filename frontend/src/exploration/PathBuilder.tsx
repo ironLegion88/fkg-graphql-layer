@@ -14,7 +14,7 @@ import {
   HelpCircle,
 } from 'lucide-react'
 import type { GraphEntity, GraphPath, PathResult, PathStatus } from '../interfaces/models'
-import { findPath, searchEntities } from '../api/graph'
+import { advancedSearch, findPath, MAX_SEARCH_QUERY_LENGTH } from '../api/graph'
 import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildPathTree } from '../views/treeBuilders'
 import './PathBuilder.css'
@@ -80,8 +80,11 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingSource(true)
       try {
-        const results = await searchEntities(sourceSearchQuery.trim())
-        setSourceSearchResults(results.slice(0, 8))
+        const result = await advancedSearch({
+          query: sourceSearchQuery.trim(),
+          limit: 8,
+        })
+        setSourceSearchResults(result.entities.slice(0, 8))
       } catch {
         setSourceSearchResults([])
       } finally {
@@ -99,8 +102,11 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingTarget(true)
       try {
-        const results = await searchEntities(targetSearchQuery.trim())
-        setTargetSearchResults(results.slice(0, 8))
+        const result = await advancedSearch({
+          query: targetSearchQuery.trim(),
+          limit: 8,
+        })
+        setTargetSearchResults(result.entities.slice(0, 8))
       } catch {
         setTargetSearchResults([])
       } finally {
@@ -350,6 +356,7 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
                 type="text"
                 className="endpoint-input"
                 placeholder="Search or enter entity IRI..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={sourceSearchQuery || sourceLabel || sourceId}
                 onChange={(e) => {
                   const val = e.target.value
@@ -428,6 +435,7 @@ export const PathBuilder: React.FC<PathBuilderProps> = ({
                 type="text"
                 className="endpoint-input"
                 placeholder="Search or enter entity IRI..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={targetSearchQuery || targetLabel || targetId}
                 onChange={(e) => {
                   const val = e.target.value
