@@ -158,7 +158,7 @@ def _normalize_literal_value(
             value = float(dec)
         except (InvalidOperation, ValueError, OverflowError):
             return None
-        if not math.isfinite(value) or Decimal(value) != dec:
+        if not math.isfinite(value) or Decimal(repr(value)) != dec:
             return None
         return value
     if datatype_iri in _FLOAT_DATATYPE_IRIS:

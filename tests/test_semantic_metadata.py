@@ -415,6 +415,8 @@ async def test_literal_normalization_strict_xsd_rules(tmp_path: Path) -> None:
         ("dec_exp_bad", "1e5", f"{XSD}decimal"),
         ("dec_precision_loss", "12345678901234567890.01", f"{XSD}decimal"),
         ("dec_non_dyadic", "0.1", f"{XSD}decimal"),
+        ("dec_price", "19.99", f"{XSD}decimal"),
+        ("dec_trailing_zero", "1.50", f"{XSD}decimal"),
         ("flt_ok", "1.5", f"{XSD}float"),
         ("flt_out_of_range", "1e40", f"{XSD}float"),
         ("dbl_ok", "2.5e2", f"{XSD}double"),
@@ -456,8 +458,12 @@ async def test_literal_normalization_strict_xsd_rules(tmp_path: Path) -> None:
     assert by_pred[f"{EX}dec_exp_bad"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dec_precision_loss"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dec_precision_loss"].lexical_form == "12345678901234567890.01"  # type: ignore[union-attr]
-    assert by_pred[f"{EX}dec_non_dyadic"].normalized_value is None  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_non_dyadic"].normalized_value == 0.1  # type: ignore[union-attr]
     assert by_pred[f"{EX}dec_non_dyadic"].lexical_form == "0.1"  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_price"].normalized_value == 19.99  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_price"].lexical_form == "19.99"  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_trailing_zero"].normalized_value == 1.5  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_trailing_zero"].lexical_form == "1.5"  # type: ignore[union-attr]
     assert by_pred[f"{EX}flt_ok"].normalized_value == 1.5  # type: ignore[union-attr]
     assert by_pred[f"{EX}flt_out_of_range"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dbl_ok"].normalized_value == 250.0  # type: ignore[union-attr]
@@ -496,7 +502,6 @@ def test_normalize_literal_value_enforces_xsd_bounds_and_exact_decimal() -> None
         ("1e40", f"{XSD}float"),
         ("-1e40", f"{XSD}float"),
         ("12345678901234567890.01", f"{XSD}decimal"),
-        ("0.1", f"{XSD}decimal"),
     ]
     for lexical, datatype_iri in out_of_range_cases:
         assert _normalize_literal_value(lexical, datatype_iri) is None
@@ -513,6 +518,9 @@ def test_normalize_literal_value_enforces_xsd_bounds_and_exact_decimal() -> None
         ("0", f"{XSD}nonPositiveInteger", 0),
         ("0", f"{XSD}nonNegativeInteger", 0),
         ("12.50", f"{XSD}decimal", 12.5),
+        ("0.1", f"{XSD}decimal", 0.1),
+        ("19.99", f"{XSD}decimal", 19.99),
+        ("1.50", f"{XSD}decimal", 1.5),
         ("3.4028234663852886e38", f"{XSD}float", 3.4028234663852886e38),
         ("1e40", f"{XSD}double", 1e40),
     ]
