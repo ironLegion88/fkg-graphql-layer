@@ -358,7 +358,7 @@ function App() {
       const camera = rendererRef.current?.getCamera()
       const node_positions = rendererRef.current?.getNodePositions()
       const session = serializeSession({
-        profile_id: profile.metadata.package_id,
+        profile_id: profile.metadata.package_id || 'unknown-profile',
         build_id: profile.build_id || null,
         entities: graph.entities,
         relationships: graph.relationships,
