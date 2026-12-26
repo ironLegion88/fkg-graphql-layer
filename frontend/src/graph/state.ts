@@ -39,8 +39,15 @@ export interface VisibleGraphLimits {
   maxEdges: number
 }
 
+export interface CursorChange {
+  cursorKey: string
+  previousCursor: string | null
+  nextCursor: string | null
+}
+
 export interface ExpansionRecord {
   centerId: string
+  requestId?: number
   addedNodeIds: string[]
   addedRelationshipIds: string[]
   addedEntities?: Record<string, GraphEntity>
@@ -53,6 +60,7 @@ export interface ExpansionRecord {
   cursorKey?: string
   previousCursor?: string | null
   nextCursor?: string | null
+  cursorChanges?: CursorChange[]
 }
 
 export interface MergeExpansionResult {
@@ -773,12 +781,29 @@ export function graphWorkspaceReducer(
       const nextCursor = result.limitReached ? null : action.expansion.page_info.next_cursor
       const recordWithCursor: ExpansionRecord = {
         ...result.record,
+        requestId: action.requestId,
         cursorKey,
         previousCursor,
         nextCursor,
+        cursorChanges: [{ cursorKey, previousCursor, nextCursor }],
       }
-      const nextStack =
-        pushHistory && hasChanges
+      const topUndo = state.undoRedoStack.undoStack[state.undoRedoStack.undoStack.length - 1]
+      const shouldMergeWithTop =
+        pushHistory &&
+        topUndo !== undefined &&
+        topUndo.requestId !== undefined &&
+        topUndo.requestId === action.requestId
+      const nextStack = shouldMergeWithTop
+        ? hasChanges || previousCursor !== nextCursor
+          ? {
+              undoStack: [
+                ...state.undoRedoStack.undoStack.slice(0, -1),
+                mergeExpansionRecords(topUndo, recordWithCursor),
+              ],
+              redoStack: [],
+            }
+          : state.undoRedoStack
+        : pushHistory && hasChanges
           ? pushUndoExpansion(state.undoRedoStack, recordWithCursor)
           : state.undoRedoStack
       const nextCursors = withCursorValue(state.nextCursorByFilter, cursorKey, nextCursor)
@@ -880,9 +905,7 @@ export function graphWorkspaceReducer(
       if (!undoneRecord) {
         return state
       }
-      const nextCursors = undoneRecord.cursorKey
-        ? withCursorValue(state.nextCursorByFilter, undoneRecord.cursorKey, undoneRecord.previousCursor)
-        : clearEntityCursors(state.nextCursorByFilter, undoneRecord.centerId)
+      const nextCursors = applyCursorChanges(state.nextCursorByFilter, undoneRecord, 'undo')
       const candidatePins = [
         ...state.pinnedNodeIds,
         ...(undoneRecord.removedPinnedNodeIds ?? []),
@@ -913,9 +936,7 @@ export function graphWorkspaceReducer(
       if (!redoneRecord) {
         return state
       }
-      const nextCursors = redoneRecord.cursorKey
-        ? withCursorValue(state.nextCursorByFilter, redoneRecord.cursorKey, redoneRecord.nextCursor)
-        : state.nextCursorByFilter
+      const nextCursors = applyCursorChanges(state.nextCursorByFilter, redoneRecord, 'redo')
       const removedPinsSet = new Set(redoneRecord.removedPinnedNodeIds ?? [])
       const candidatePins = state.pinnedNodeIds.filter((id) => !removedPinsSet.has(id))
       const reconciled = reconcileSelectionAndPins(
@@ -956,13 +977,7 @@ export function graphWorkspaceReducer(
           notice: 'No expansions found to collapse for the selected node.',
         }
       }
-      const nextCursors = collapsedRecord.cursorKey
-        ? withCursorValue(
-            state.nextCursorByFilter,
-            collapsedRecord.cursorKey,
-            collapsedRecord.previousCursor,
-          )
-        : clearEntityCursors(state.nextCursorByFilter, collapsedRecord.centerId)
+      const nextCursors = applyCursorChanges(state.nextCursorByFilter, collapsedRecord, 'undo')
       const reconciled = reconcileSelectionAndPins(
         newGraph,
         state.selectedId,
@@ -1255,6 +1270,81 @@ export function graphWorkspaceReducer(
     default:
       return state
   }
+}
+
+function mergeExpansionRecords(base: ExpansionRecord, next: ExpansionRecord): ExpansionRecord {
+  const cursorMap = new Map<string, CursorChange>()
+  const addChanges = (record: ExpansionRecord) => {
+    const changes: CursorChange[] =
+      record.cursorChanges && record.cursorChanges.length > 0
+        ? record.cursorChanges
+        : record.cursorKey
+          ? [
+              {
+                cursorKey: record.cursorKey,
+                previousCursor: record.previousCursor ?? null,
+                nextCursor: record.nextCursor ?? null,
+              },
+            ]
+          : []
+    for (const change of changes) {
+      const existing = cursorMap.get(change.cursorKey)
+      if (existing) {
+        cursorMap.set(change.cursorKey, {
+          cursorKey: change.cursorKey,
+          previousCursor: existing.previousCursor,
+          nextCursor: change.nextCursor,
+        })
+      } else {
+        cursorMap.set(change.cursorKey, change)
+      }
+    }
+  }
+  addChanges(base)
+  addChanges(next)
+
+  const addedEntities = { ...(base.addedEntities ?? {}), ...(next.addedEntities ?? {}) }
+  const addedRelationships = {
+    ...(base.addedRelationships ?? {}),
+    ...(next.addedRelationships ?? {}),
+  }
+
+  return {
+    ...base,
+    addedNodeIds: Array.from(new Set([...base.addedNodeIds, ...next.addedNodeIds])),
+    addedRelationshipIds: Array.from(
+      new Set([...base.addedRelationshipIds, ...next.addedRelationshipIds]),
+    ),
+    addedEntities: Object.keys(addedEntities).length > 0 ? addedEntities : undefined,
+    addedRelationships: Object.keys(addedRelationships).length > 0 ? addedRelationships : undefined,
+    cursorChanges: Array.from(cursorMap.values()),
+  }
+}
+
+function applyCursorChanges(
+  cursors: Record<string, string | null>,
+  record: ExpansionRecord,
+  direction: 'undo' | 'redo',
+): Record<string, string | null> {
+  if (record.cursorChanges && record.cursorChanges.length > 0) {
+    let next = cursors
+    for (const change of record.cursorChanges) {
+      next = withCursorValue(
+        next,
+        change.cursorKey,
+        direction === 'undo' ? change.previousCursor : change.nextCursor,
+      )
+    }
+    return next
+  }
+  if (record.cursorKey) {
+    return withCursorValue(
+      cursors,
+      record.cursorKey,
+      direction === 'undo' ? record.previousCursor : record.nextCursor,
+    )
+  }
+  return direction === 'undo' ? clearEntityCursors(cursors, record.centerId) : cursors
 }
 
 function withCursorValue(

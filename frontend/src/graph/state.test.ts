@@ -757,7 +757,11 @@ describe('bounded graph state', () => {
         requestId: 1,
         filterOptions: { direction: 'OUTGOING' },
       })
-      // Second sequential bucket (non-truncated) with preserveNotice keeps truncation notice
+      // Second sequential expansion (non-truncated) with preserveNotice keeps truncation notice
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
       state = graphWorkspaceReducer(state, {
         type: 'APPLY_EXPANSION',
         expansion: {
@@ -766,7 +770,7 @@ describe('bounded graph state', () => {
           relationships: [relationship(n2, a, 'relB')],
           page_info: { truncated: false, next_cursor: null },
         },
-        requestId: 1,
+        requestId: 2,
         filterOptions: { direction: 'INCOMING' },
         preserveNotice: true,
       })
@@ -869,6 +873,51 @@ describe('bounded graph state', () => {
       const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
       expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
       expect(Object.keys(undone.graph.relationships)).toHaveLength(0)
+    })
+
+    it('keeps one undo record and restores cursors across partial failure in a multi-bucket confirmation', () => {
+      const hub = entity('PreviewHub')
+      const outNeighbor = entity('OutDish')
+      const outFilter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const outKey = entityFilterCursorKey(hub.id, outFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [outNeighbor],
+          relationships: [relationship(hub, outNeighbor, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-out-p2' },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'EXPANSION_FAILED',
+        requestId: 2,
+        message: 'Second bucket failed.',
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+      expect(state.notice).toBe('Second bucket failed.')
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
+      expect(undone.nextCursorByFilter[outKey]).toBeUndefined()
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(Object.keys(redone.graph.entities)).toHaveLength(2)
+      expect(redone.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
     })
 
     it('APPEND_NOTICE keeps existing notice and isGraphMutationAction ignores non-mutating actions', () => {
