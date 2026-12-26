@@ -81,12 +81,110 @@ export interface DrillDownBreadcrumb {
   instanceCount: number
 }
 
+export interface PendingExpansionTarget {
+  filter: ExpansionFilterOptions
+  cursor: string
+}
+
+export interface PreviewExpansionPlan {
+  mode: 'all' | 'subset'
+  buckets: ExpansionFilterOptions[]
+}
+
+export function getPendingExpansionTargets(
+  entityId: string,
+  panelFilter: ExpansionFilterOptions,
+  nextCursorByFilter: Record<string, string | null>,
+  confirmedFiltersByEntity: Record<string, ExpansionFilterOptions[]>,
+): PendingExpansionTarget[] {
+  const panelCursor = nextCursorByFilter[entityFilterCursorKey(entityId, panelFilter)]
+  if (panelCursor) {
+    return [{ filter: panelFilter, cursor: panelCursor }]
+  }
+
+  const confirmed = confirmedFiltersByEntity[entityId] ?? []
+  const targets: PendingExpansionTarget[] = []
+  const seenKeys = new Set<string>()
+  for (const filter of confirmed) {
+    const key = entityFilterCursorKey(entityId, filter)
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+    const cursor = nextCursorByFilter[key]
+    if (cursor) {
+      targets.push({ filter, cursor })
+    }
+  }
+  return targets
+}
+
+export function planPreviewExpansion(
+  selectedGroups: ReadonlyArray<{ relation: string; direction: TraversalDirection }>,
+  previewGroups: ReadonlyArray<{ relation: string; direction: TraversalDirection }>,
+  includeInferred: boolean,
+): PreviewExpansionPlan {
+  if (selectedGroups.length === 0) {
+    return { mode: 'subset', buckets: [] }
+  }
+
+  const allGroupsSelected =
+    previewGroups.length > 0 &&
+    previewGroups.every((pg) =>
+      selectedGroups.some((sg) => sg.relation === pg.relation && sg.direction === pg.direction),
+    )
+
+  if (allGroupsSelected) {
+    return { mode: 'all', buckets: [] }
+  }
+
+  const chosenRelations = Array.from(new Set(selectedGroups.map((g) => g.relation)))
+  const hasOutgoing = selectedGroups.some((g) => g.direction === 'OUTGOING' || g.direction === 'BOTH')
+  const hasIncoming = selectedGroups.some((g) => g.direction === 'INCOMING' || g.direction === 'BOTH')
+  const chosenDirection: TraversalDirection =
+    hasOutgoing && hasIncoming ? 'BOTH' : hasOutgoing ? 'OUTGOING' : 'INCOMING'
+
+  const leaksUnselected = previewGroups.some((pg) => {
+    const isSelected = selectedGroups.some(
+      (sg) => sg.relation === pg.relation && sg.direction === pg.direction,
+    )
+    if (isSelected || !chosenRelations.includes(pg.relation)) {
+      return false
+    }
+    return chosenDirection === 'BOTH' || pg.direction === 'BOTH' || chosenDirection === pg.direction
+  })
+
+  if (!leaksUnselected) {
+    return {
+      mode: 'subset',
+      buckets: [
+        {
+          direction: chosenDirection,
+          relations: chosenRelations,
+          includeInferred,
+        },
+      ],
+    }
+  }
+
+  const buckets: ExpansionFilterOptions[] = []
+  for (const dir of ['OUTGOING', 'INCOMING', 'BOTH'] as const) {
+    const rels = Array.from(
+      new Set(selectedGroups.filter((g) => g.direction === dir).map((g) => g.relation)),
+    )
+    if (rels.length > 0) {
+      buckets.push({ direction: dir, relations: rels, includeInferred })
+    }
+  }
+
+  return { mode: 'subset', buckets }
+}
+
 export interface GraphWorkspaceState {
   graph: ExplorerGraph
   selectedId: string | null
   selectedRelationship: GraphRelationship | null
   undoRedoStack: UndoRedoStack
   nextCursorByFilter: Record<string, string | null>
+  confirmedFiltersByEntity: Record<string, ExpansionFilterOptions[]>
   pinnedNodeIds: string[]
   notice: string | null
   latestRequestId: number
@@ -148,6 +246,7 @@ export type GraphWorkspaceAction =
       clearBreadcrumb?: boolean
     }
   | { type: 'CLEAR_CURSORS' }
+  | { type: 'SET_CONFIRMED_FILTERS'; entityId: string; filters: ExpansionFilterOptions[] }
   | { type: 'SET_NOTICE'; notice: string | null }
   | { type: 'APPEND_NOTICE'; notice: string }
   | { type: 'CLEAR_BREADCRUMB' }
@@ -193,6 +292,7 @@ export const initialGraphWorkspaceState: GraphWorkspaceState = {
   selectedRelationship: null,
   undoRedoStack: initialUndoRedoStack,
   nextCursorByFilter: {},
+  confirmedFiltersByEntity: {},
   pinnedNodeIds: [],
   notice: null,
   latestRequestId: 0,
@@ -904,6 +1004,7 @@ export function graphWorkspaceReducer(
         removedPinnedNodeIds: wasPinned ? [action.nodeId] : undefined,
       }
       const nextCursors = clearEntityCursors(state.nextCursorByFilter, action.nodeId)
+      const nextConfirmedFilters = omitEntityKey(state.confirmedFiltersByEntity, action.nodeId)
       const reconciled = reconcileSelectionAndPins(
         newGraph,
         state.selectedId === action.nodeId ? null : state.selectedId,
@@ -916,6 +1017,7 @@ export function graphWorkspaceReducer(
         graph: newGraph,
         undoRedoStack: pushUndoExpansion(state.undoRedoStack, removalRecord),
         nextCursorByFilter: nextCursors,
+        confirmedFiltersByEntity: nextConfirmedFilters,
         ...reconciled,
         latestRequestId: state.latestRequestId + 1,
         notice: `Removed "${label}" and connected edges from canvas.`,
@@ -1010,6 +1112,7 @@ export function graphWorkspaceReducer(
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
         nextCursorByFilter: {},
+        confirmedFiltersByEntity: {},
         pinnedNodeIds: [],
         notice: capped.limitReached
           ? `Visible graph limit reached (${limits.maxNodes} nodes / ${limits.maxEdges} edges). Class view truncated.`
@@ -1032,6 +1135,7 @@ export function graphWorkspaceReducer(
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
         nextCursorByFilter: {},
+        confirmedFiltersByEntity: {},
         pinnedNodeIds: [],
         drillDownBreadcrumb: null,
         latestRequestId: state.latestRequestId + 1,
@@ -1076,6 +1180,7 @@ export function graphWorkspaceReducer(
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
         nextCursorByFilter: {},
+        confirmedFiltersByEntity: {},
         pinnedNodeIds: nextPinned,
         drillDownBreadcrumb: null,
         latestRequestId: state.latestRequestId + 1,
@@ -1091,6 +1196,7 @@ export function graphWorkspaceReducer(
         selectedRelationship: null,
         undoRedoStack: initialUndoRedoStack,
         nextCursorByFilter: {},
+        confirmedFiltersByEntity: {},
         pinnedNodeIds: [],
         latestRequestId: state.latestRequestId + 1,
         drillDownBreadcrumb: action.clearBreadcrumb ? null : state.drillDownBreadcrumb,
@@ -1101,7 +1207,21 @@ export function graphWorkspaceReducer(
       return {
         ...state,
         nextCursorByFilter: {},
+        confirmedFiltersByEntity: {},
       }
+
+    case 'SET_CONFIRMED_FILTERS': {
+      const next = { ...state.confirmedFiltersByEntity }
+      if (action.filters.length === 0) {
+        delete next[action.entityId]
+      } else {
+        next[action.entityId] = action.filters
+      }
+      return {
+        ...state,
+        confirmedFiltersByEntity: next,
+      }
+    }
 
     case 'SET_NOTICE':
       return {
@@ -1162,6 +1282,18 @@ function clearEntityCursors(
       next[k] = v
     }
   }
+  return next
+}
+
+function omitEntityKey<T>(
+  record: Record<string, T>,
+  entityId: string,
+): Record<string, T> {
+  if (!(entityId in record)) {
+    return record
+  }
+  const next = { ...record }
+  delete next[entityId]
   return next
 }
 
