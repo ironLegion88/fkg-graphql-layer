@@ -139,20 +139,33 @@ class OxigraphGraphRepository:
     async def get_entity(self, entity_id: str) -> GraphEntity | None:
         return await self._run_store_call(self._get_entity, entity_id)
 
-    async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]:
+    async def search_entities(
+        self,
+        query: str,
+        limit: int = 250,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         if limit <= 0:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             return []
-        return await self._run_store_call(self._search_entities, query, limit)
+        return await self._run_store_call(self._search_entities, query, limit, deadline)
 
     async def search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
         if options.limit <= 0:
             return SearchResult(entities=(), total_matches=0)
         return await self._run_store_call(self._search, options, deadline)
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
-        relationships = await self.get_relationships(entity_id)
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        relationships = await self.get_relationships(entity_id, deadline=deadline)
         unique: dict[str, GraphEntity] = {}
         for relationship in relationships:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             neighbor = (
                 relationship.target
                 if relationship.source.id == entity_id
@@ -348,7 +361,14 @@ self, entity_id: str) -> GraphEntity | None:
                     matched.add(entity_node.value)
         return sorted(matched, key=lambda iri: (iri.lower(), iri))
 
-    def _search_entities(self, query: str, limit: int) -> list[GraphEntity]:
+    def _search_entities(
+        self,
+        query: str,
+        limit: int,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("Search timed out")
         searchable_types = [
             f"<{_parse_named_node(self._resolve_iri(term)).value}>"
             for term in dict.fromkeys(self._profile.search.searchable_classes)
@@ -360,9 +380,11 @@ self, entity_id: str) -> GraphEntity | None:
         if not queries:
             return []
 
-        matched_iris = self._query_matching_iris(queries)
+        matched_iris = self._query_matching_iris(queries, deadline=deadline)
         results: list[GraphEntity] = []
         for entity_iri in matched_iris:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
             entity = self._get_entity(entity_iri)
             if entity is not None and entity.kind != UNKNOWN_KIND:
                 results.append(entity)

@@ -25,7 +25,12 @@ class GraphRepository(Protocol):
 
     async def get_entity(self, entity_id: str) -> GraphEntity | None: ...
 
-    async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]: ...
+    async def search_entities(
+        self,
+        query: str,
+        limit: int = 250,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]: ...
 
     async def search(
         self,
@@ -33,7 +38,11 @@ class GraphRepository(Protocol):
         deadline: float | None = None,
     ) -> SearchResult: ...
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]: ...
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]: ...
 
     async def get_expansion_preview(
         self,

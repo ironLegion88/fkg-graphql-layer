@@ -81,7 +81,11 @@ class GraphService:
             raise EntityNotFoundError(f"No wine exists with id '{entity_id}'")
         return entity
 
-    async def search_entities(self, query: str) -> list[GraphEntity]:
+    async def search_entities(
+        self,
+        query: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         validate_text_length(
             query,
             maximum=self._profile.limits.max_query_length,
@@ -90,7 +94,10 @@ class GraphService:
         normalized_query = query.strip()
         if not normalized_query:
             return []
-        return await self._repository.search_entities(normalized_query)
+        return await self._repository.search_entities(
+            normalized_query,
+            deadline=deadline,
+        )
 
     async def search(
         self,
@@ -127,9 +134,13 @@ class GraphService:
         )
         return await self._repository.search(validated_options, deadline=deadline)
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         await self.get_entity(entity_id)
-        return await self._repository.get_neighbors(entity_id)
+        return await self._repository.get_neighbors(entity_id, deadline=deadline)
 
     async def get_expansion_preview(
         self,
@@ -161,10 +172,14 @@ class GraphService:
             deadline=deadline,
         )
 
-    async def get_relationships(self, entity_id: str) -> list[GraphRelationship]:
+    async def get_relationships(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphRelationship]:
         """Return labelled edges touching an entity in either graph direction."""
         await self.get_entity(entity_id)
-        return await self._repository.get_relationships(entity_id)
+        return await self._repository.get_relationships(entity_id, deadline=deadline)
 
     async def expand_graph(
         self,

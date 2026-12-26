@@ -276,6 +276,81 @@ async def test_graphql_legacy_expand_honors_expired_deadline(
     assert _error_code(result) == "TIMEOUT"
 
 
+async def test_graphql_legacy_search_entities_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredSearchEntities($q: String!) {
+          search_entities(query: $q) {
+            id
+          }
+        }
+        """,
+        variable_values={"q": "leaf"},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_legacy_get_neighbors_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredNeighbors($id: ID!) {
+          get_neighbors(id: $id) {
+            id
+          }
+        }
+        """,
+        variable_values={"id": HUB_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_legacy_get_relationships_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredRelationships($id: ID!) {
+          get_relationships(id: $id) {
+            relation
+          }
+        }
+        """,
+        variable_values={"id": HUB_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
 async def test_graphql_get_class_instances_honors_expired_deadline(
     real_graph_repository,
     real_semantic_repository,
