@@ -199,6 +199,21 @@ async def test_punned_and_blank_typed_metadata_details(tmp_path: Path) -> None:
     assert obj_only.source_graphs == ()
 
 
+async def test_get_class_info_ignores_undeclared_vocabulary_terms(tmp_path: Path) -> None:
+    store = _make_kind_store()
+    # Explicitly declare rdfs:Class as owl:Class to confirm declared vocab terms still resolve.
+    store.add(Quad(NamedNode(f"{RDFS}Class"), NamedNode(f"{RDF}type"), NamedNode(f"{OWL}Class"), ASSERTED_GRAPH))
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    settings = OxigraphSettings(tmp_path, ("en", "ANY"))
+    repo = OxigraphSemanticRepository(profile, settings, store)
+
+    assert await repo.get_class_info(f"{OWL}Class") is None
+    assert await repo.get_class_info(f"{OWL}ObjectProperty") is None
+    assert await repo.get_class_info(f"{RDFS}Class") is not None
+    assert await repo.get_class_info(f"{EX}Dog") is not None
+
+
 async def test_wine_bancroft_chardonnay_splits_asserted_and_inferred_types(
     wine_semantic_repo: OxigraphSemanticRepository,
 ) -> None:

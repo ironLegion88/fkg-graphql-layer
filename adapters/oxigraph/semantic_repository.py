@@ -474,9 +474,14 @@ class OxigraphSemanticRepository:
         self._check_deadline(deadline)
         node = _parse_named_node(class_iri)
         # Check if it's a class
-        is_class = any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#Class"), None)) or \
-                   any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode("http://www.w3.org/2000/01/rdf-schema#Class"), None)) or \
-                   any(self._store.quads_for_pattern(None, RDF_TYPE, node, None))
+        is_class = (
+            any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode(f"{OWL_NS}Class"), None))
+            or any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode(f"{RDFS_NS}Class"), None))
+            or (
+                not class_iri.startswith(_VOCAB_NAMESPACES)
+                and any(self._store.quads_for_pattern(None, RDF_TYPE, node, None))
+            )
+        )
         if not is_class:
             return None
 
