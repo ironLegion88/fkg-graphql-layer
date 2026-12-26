@@ -11,6 +11,7 @@ import cytoscape, { type Core } from 'cytoscape'
 import dagre from 'cytoscape-dagre'
 
 import { buildCytoscapeElements, defaultCategoryColors } from './styling'
+import { syncCytoscapeSelection } from './cytoscapeSelection'
 import { useReducedMotion } from '../accessibility/ReducedMotionContext'
 import type { DetailGraphRenderer } from '../interfaces/renderers'
 import type { SemanticCategory } from '../interfaces/models'
@@ -38,32 +39,6 @@ export interface CytoscapeGraphProps extends DetailGraphRenderer {
   layoutName?: string
   pinnedNodeIds?: string[]
   onTogglePinNode?: (id: string) => void
-}
-
-export interface SelectableCyNode {
-  length: number
-  selected(): boolean
-  select(): void
-}
-
-export interface SelectableCyInstance {
-  batch(fn: () => void): void
-  $(selector: string): { unselect(): void }
-  getElementById(id: string): SelectableCyNode
-}
-
-export function syncCytoscapeSelection(
-  cy: SelectableCyInstance,
-  selectedId: string | null,
-): void {
-  cy.batch(() => {
-    cy.$(':selected').unselect()
-    if (!selectedId) return
-    const node = cy.getElementById(selectedId)
-    if (node && node.length > 0 && !node.selected()) {
-      node.select()
-    }
-  })
 }
 
 const CytoscapeGraph = forwardRef<GraphRendererHandle, CytoscapeGraphProps>(

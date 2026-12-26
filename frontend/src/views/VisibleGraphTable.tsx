@@ -26,6 +26,7 @@ import type {
   ActiveProfile,
 } from '../interfaces/models'
 import type { ExplorerGraph } from '../graph/state'
+import { relationshipDirectionFor } from './edgeDirection'
 import './VisibleGraphTable.css'
 
 export type SortColumn =
@@ -59,18 +60,6 @@ function getEntityKindIcon(entity: GraphEntity) {
     return <Tag size={14} className="kind-icon property-icon" aria-hidden="true" />
   }
   return <Circle size={12} className="kind-icon individual-icon" aria-hidden="true" />
-}
-
-export type EdgeDirection = 'In' | 'Out'
-
-export function relationshipDirectionFor(
-  rel: Pick<GraphRelationship, 'source' | 'target'>,
-  focalEntityId?: string | null,
-): EdgeDirection {
-  if (focalEntityId && rel.target.id === focalEntityId && rel.source.id !== focalEntityId) {
-    return 'In'
-  }
-  return 'Out'
 }
 
 export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({

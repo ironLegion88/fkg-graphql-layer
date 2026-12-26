@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderToString } from 'react-dom/server'
-import { VisibleGraphTable, relationshipDirectionFor } from './VisibleGraphTable'
+import { VisibleGraphTable } from './VisibleGraphTable'
+import { relationshipDirectionFor } from './edgeDirection'
 import type { ExplorerGraph } from '../graph/state'
 import type { GraphEntity, GraphRelationship } from '../interfaces/models'
 

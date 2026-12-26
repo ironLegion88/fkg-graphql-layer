@@ -229,7 +229,7 @@ function App() {
         notice: 'GPU acceleration unavailable. Showing table and detail views.',
       })
     }
-  }, [centerViewMode, webglSupported])
+  }, [centerViewMode, webglSupported, dispatch])
 
   // Graceful fallback on overview fetch error
   useEffect(() => {
@@ -240,7 +240,7 @@ function App() {
       })
       setCenterViewMode('table')
     }
-  }, [overviewError, centerViewMode])
+  }, [overviewError, centerViewMode, dispatch])
 
   // Initial load: parse Deep Link parameters or auto-restore from browser localStorage (SE-002, OP-009)
   useEffect(() => {
@@ -294,7 +294,7 @@ function App() {
         }
       }, 150)
     }
-  }, [])
+  }, [dispatch])
 
   // Check pending deep link or auto-restored session compatibility once the active profile loads
   useEffect(() => {
@@ -947,7 +947,7 @@ function App() {
         }
       }, 100)
     },
-    [invalidateInFlightRequests],
+    [invalidateInFlightRequests, dispatch],
   )
 
   const handleClearSession = useCallback(() => {
@@ -961,7 +961,7 @@ function App() {
     })
     clearLocalStorage()
     updateBrowserUrl({})
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleDrillDownToClass = async (classIri: string) => {
     abortActiveRequests()
@@ -1053,12 +1053,12 @@ function App() {
   const handleUndo = useCallback(() => {
     invalidateInFlightRequests()
     dispatch({ type: 'UNDO' })
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleRedo = useCallback(() => {
     invalidateInFlightRequests()
     dispatch({ type: 'REDO' })
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   function handleCollapseSelectedExpansion() {
     if (!selectedId) return
