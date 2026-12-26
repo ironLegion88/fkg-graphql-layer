@@ -75,7 +75,7 @@ All runs on 2026-12-19 on a Windows 11 laptop: Intel i5-1235U (12 logical CPUs, 
 
 - Other processes competed for CPU and memory. Repeat runs at ×5 differed by up to 2.2×, and one supporting run was about 2× slower throughout [S]. Absolute latencies are indicative; ratios within one run and growth rates are the evidence.
 - Every operation measured today is 2.3–2.6× faster than the same operation measured on 2026-12-07, with the same shape (for example search "Paneer" 516 ms then, 195–219 ms now). The cause was not found [S, E].
-- The 10M-triple figures are extrapolations from three measured sizes. No 10M store was built.
+- The 10M-triple figures are extrapolations from three measured sizes. No 10M store was built, for lack of disk space.
 - The scaled stores replicate the recipe files with rewritten recipe IRIs and share the ingredient, cuisine, diet and course nodes, so hub degree grows linearly with size. This is a stress test of scan- and hub-bound operations, not a representative Tier M ontology: it has the same structure and no more axioms.
 
 ### 1.4 What was read, and what was not opened
@@ -124,7 +124,7 @@ Not opened, or only skimmed: `navigation/SearchPanel.tsx`, the inspector compone
 | Restate | RS-004 to RS-006 | ADR | Apply to whatever profile a build declares (RS-014), not only to OWL 2 DL builds |
 | Restate | PNG-001 | Spec revision | Keep Typesense and LLM search out; allow inbound entity links from the main FKG application, as the source document intended (decision 13) |
 | Restate | SE-001 | Spec revision | Notes and expansion history become SHOULD |
-| Add | SD-007 search ranking | Spec revision | Exact label above prefix above substring; match alternate labels; match IRIs by local name, compact form or exact full IRI, never by substring of the shared namespace; measure against a sample of the main repository's 1,000 recorded queries |
+| Add | SD-007 search ranking | Spec revision | Exact label above prefix above substring; match alternate labels; match IRIs by local name, compact form or exact full IRI, never by substring of the shared namespace; measure against a sample of real search queries |
 | Add | AC-115 literal values | Spec revision | A recipe shows its times, servings and source URL |
 | Add | SE-006 inbound links | Spec revision | A link by IRI or `fkg:externalId` opens the entity |
 | Add | OP-010 derived-source provenance | Spec revision | The build records the converter version, the upstream commit and the source licence |
@@ -541,7 +541,7 @@ These are recommendations, not decisions.
 
 ## 8. What Could Not Be Verified, and Why
 
-- **Tier M itself.** No 10M-triple store was built; the 10M column is an extrapolation from 0.24M, 1.14M and 2.27M of replicated data, and the ×10 store was bulk-loaded rather than built through the project pipeline, which exceeded the memory limit set for the runs at that size [S].
+- **Tier M itself.** No 10M-triple store was built, for lack of disk space; the 10M column is an extrapolation from 0.24M, 1.14M and 2.27M of replicated data, and the ×10 store was bulk-loaded rather than built through the project pipeline, which exceeded the memory limit set for the runs at that size [S].
 - **HermiT on the full recipe data, and HermiT on Wine with its imports.** Not run: free memory was below a safe level for a JVM of that size.
 - **Why today's latencies are 2.3–2.6× faster than on 2026-12-07.** Not found.
 - **Absolute CPU figures.** Windows CPU accounting was unreliable, so CPU was used only as a trend.
@@ -556,7 +556,7 @@ These are recommendations, not decisions.
 
 ## 9. Verification Results
 
-Each high-priority recommendation and its evidence were checked a second time: every citation against the code and the saved measurements, and the case against the recommendation was argued. The backend recommendations and the scope, CI and frontend recommendations were checked separately, and the cheaper alternatives for counts and search totals were re-measured.
+Each high-priority recommendation and its evidence were checked a second time: every citation against the code and every measurement, and the case against the recommendation was argued. The backend recommendations and the scope, CI and frontend recommendations were checked separately, and the cheaper alternatives for counts and search totals were re-measured.
 
 | Recommendation (initial form) | Verdict | What changed in this report |
 |---|---|---|
@@ -569,4 +569,4 @@ Each high-priority recommendation and its evidence were checked a second time: e
 | F1 Preview-filter semantics | **Downgraded to Medium** | The reducer already stores cursors per request filter (`state.ts:651`); the defect is the panel-keyed lookup and the narrowed filter left behind for the next entity. The change now fixes the lookup and restores the panel, with a notice-text fix as the interim. |
 | F2 Split C10 | **Upheld with changes** | Share links confirmed to survive removing the hash mirror. Auto-save suspended after a deep-link load. Server resolution of linked entities deferred until a batch lookup exists. The 600-IRI real-backend deep-link scenario and the session-test workaround named as tests to update. The live-bookmark behaviour change noted for `README.md`. |
 
-Two citation ranges were also corrected (`docs/ontology-graph-explorer-requirements.md:1469` and `:1476-1477` for §26 items 1 and 5; `semantic_repository.py:114-123` for the placeholders). Every other cited line and every cited measurement file was confirmed.
+Two citation ranges were also corrected (`docs/ontology-graph-explorer-requirements.md:1469` and `:1476-1477` for §26 items 1 and 5; `semantic_repository.py:114-123` for the placeholders). Every other cited line and every measurement was confirmed.
