@@ -153,6 +153,8 @@ class OxigraphGraphRepository:
 
     async def search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
         if options.limit <= 0:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             return SearchResult(entities=(), total_matches=0)
         return await self._run_store_call(self._search, options, deadline)
 
@@ -369,6 +371,8 @@ self, entity_id: str) -> GraphEntity | None:
     ) -> list[GraphEntity]:
         if deadline is not None and time.monotonic() > deadline:
             raise TimeoutError("Search timed out")
+        if limit <= 0:
+            return []
         searchable_types = [
             f"<{_parse_named_node(self._resolve_iri(term)).value}>"
             for term in dict.fromkeys(self._profile.search.searchable_classes)

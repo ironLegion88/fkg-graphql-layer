@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import warnings
 from dataclasses import dataclass, replace
 
@@ -23,6 +24,7 @@ from domain.ports import GraphRepository
 from domain.traversal import InvalidCursorValue
 from services.exceptions import (
     EntityNotFoundError,
+    GraphTimeoutError,
     InvalidCursorError,
     InvalidPredicateError,
     InvalidTraversalError,
@@ -139,6 +141,8 @@ class GraphService:
         entity_id: str,
         deadline: float | None = None,
     ) -> list[GraphEntity]:
+        if deadline is not None and time.monotonic() > deadline:
+            raise GraphTimeoutError("The graph operation timed out")
         await self.get_entity(entity_id)
         return await self._repository.get_neighbors(entity_id, deadline=deadline)
 
@@ -178,6 +182,8 @@ class GraphService:
         deadline: float | None = None,
     ) -> list[GraphRelationship]:
         """Return labelled edges touching an entity in either graph direction."""
+        if deadline is not None and time.monotonic() > deadline:
+            raise GraphTimeoutError("The graph operation timed out")
         await self.get_entity(entity_id)
         return await self._repository.get_relationships(entity_id, deadline=deadline)
 

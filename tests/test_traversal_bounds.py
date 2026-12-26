@@ -307,6 +307,40 @@ async def test_graphql_legacy_search_entities_honors_expired_deadline(
     assert _error_code(result) == "TIMEOUT"
 
 
+async def test_graphql_legacy_missing_entity_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    context = {
+        "graph_service": service,
+        "semantic_repository": real_semantic_repository,
+        "role": "operator",
+        "deadline": time.monotonic() - 1.0,
+    }
+    neighbors = await schema.execute(
+        """
+        query ExpiredMissingNeighbors($id: ID!) {
+          get_neighbors(id: $id) { id }
+        }
+        """,
+        variable_values={"id": "http://example.org/missing"},
+        context_value=context,
+    )
+    relationships = await schema.execute(
+        """
+        query ExpiredMissingRelationships($id: ID!) {
+          get_relationships(id: $id) { relation }
+        }
+        """,
+        variable_values={"id": "http://example.org/missing"},
+        context_value=context,
+    )
+
+    assert _error_code(neighbors) == "TIMEOUT"
+    assert _error_code(relationships) == "TIMEOUT"
+
+
 async def test_graphql_legacy_get_neighbors_honors_expired_deadline(
     real_graph_repository,
     real_semantic_repository,

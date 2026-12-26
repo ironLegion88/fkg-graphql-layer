@@ -361,6 +361,23 @@ async def test_search_honors_expired_deadline(real_graph_repository) -> None:
         )
 
 
+async def test_search_limit_zero_honors_expired_deadline_and_sync_helper(
+    real_graph_repository,
+) -> None:
+    import time
+
+    import pytest
+
+    from services.exceptions import GraphTimeoutError
+
+    with pytest.raises(GraphTimeoutError):
+        await real_graph_repository.search(
+            SearchOptions(query="leaf", limit=0),
+            deadline=time.monotonic() - 1.0,
+        )
+    assert real_graph_repository._search_entities("leaf", limit=0) == []
+
+
 async def _collect_pages(repository, query: str, page_size: int) -> list[str]:
     seen: list[str] = []
     offset = 0
