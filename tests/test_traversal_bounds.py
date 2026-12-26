@@ -368,6 +368,41 @@ async def test_compare_entities_samples_and_reports_truncation(
     assert result.shared_neighbors_truncated is True
 
 
+async def test_get_relationships_stops_collecting_at_edge_limit(
+    real_store_root: Path,
+) -> None:
+    repository = open_graph_repository(real_store_root)
+    original_store = repository._store
+    queried_predicates: list[str] = []
+
+    class _PredicateSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if p is not None and hasattr(p, "value"):
+                queried_predicates.append(p.value)
+            return original_store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(original_store, name)
+
+    repository._store = _PredicateSpy()  # type: ignore[assignment]
+    try:
+        rels = repository._get_relationships(
+            HUB_IRI,
+            TraversalOptions(
+                relations=("adjacentRegion", "locatedIn"),
+                edge_limit=5,
+            ),
+            apply_limit=True,
+        )
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(rels) == 5
+    assert f"{WINE}adjacentRegion" in queried_predicates
+    assert f"{WINE}locatedIn" not in queried_predicates
+
+
 async def test_graphql_compare_exposes_shared_neighbor_totals(
     real_graph_repository,
     real_semantic_repository,

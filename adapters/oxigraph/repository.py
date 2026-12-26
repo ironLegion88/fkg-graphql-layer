@@ -593,7 +593,7 @@ self, entity_id: str) -> GraphEntity | None:
         raw_keys = self._collect_relationship_keys(
             entity_id,
             options,
-            apply_limit=False,
+            apply_limit=apply_limit,
             deadline=deadline,
         )
         entity_cache: dict[str, GraphEntity | None] = {}
