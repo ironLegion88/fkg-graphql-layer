@@ -1,6 +1,6 @@
 # Next Steps
 
-Started 2026-11-28 after the code audit; last updated 2026-12-26. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
+Started 2026-11-28 after the code audit; last updated 2026-12-27. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
 
 Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 
