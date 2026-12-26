@@ -1,0 +1,71 @@
+@prefix fkg: <https://fkg-india.org/ontology/recipes#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://fkg-india.org/ontology/recipes> a owl:Ontology ;
+    rdfs:label "Test Recipe Fixture Schema"@en ;
+    rdfs:comment "Invented recipe-shaped ontology fixture for automated tests."@en .
+
+fkg:Recipe a owl:Class ; rdfs:label "Recipe"@en ; rdfs:comment "A test culinary recipe."@en .
+fkg:Ingredient a owl:Class ; rdfs:label "Ingredient"@en ; rdfs:comment "A test ingredient."@en .
+fkg:Cuisine a owl:Class ; rdfs:label "Cuisine"@en ; rdfs:comment "A test cuisine."@en .
+fkg:Diet a owl:Class ; rdfs:label "Diet"@en ; rdfs:comment "A test diet."@en .
+fkg:Course a owl:Class ; rdfs:label "Course"@en ; rdfs:comment "A test course."@en .
+
+fkg:hasIngredient a owl:ObjectProperty ; rdfs:label "has ingredient"@en ; rdfs:domain fkg:Recipe ; rdfs:range fkg:Ingredient .
+fkg:hasCuisine a owl:ObjectProperty ; rdfs:label "has cuisine"@en ; rdfs:domain fkg:Recipe ; rdfs:range fkg:Cuisine .
+fkg:belongsToDiet a owl:ObjectProperty ; rdfs:label "belongs to diet"@en ; rdfs:domain fkg:Recipe ; rdfs:range fkg:Diet .
+fkg:hasCourse a owl:ObjectProperty ; rdfs:label "has course"@en ; rdfs:domain fkg:Recipe ; rdfs:range fkg:Course .
+fkg:hasReplacement a owl:ObjectProperty ; rdfs:label "has replacement"@en ; rdfs:domain fkg:Ingredient ; rdfs:range fkg:Ingredient .
+
+fkg:prepTimeMinutes a owl:DatatypeProperty ; rdfs:label "prep time (minutes)"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:integer .
+fkg:cookTimeMinutes a owl:DatatypeProperty ; rdfs:label "cook time (minutes)"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:integer .
+fkg:fermentTimeMinutes a owl:DatatypeProperty ; rdfs:label "ferment time (minutes)"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:integer .
+fkg:totalTimeMinutes a owl:DatatypeProperty ; rdfs:label "total time (minutes)"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:integer .
+fkg:difficulty a owl:DatatypeProperty ; rdfs:label "difficulty"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:string .
+fkg:servings a owl:DatatypeProperty ; rdfs:label "servings"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:string .
+fkg:sourceUrl a owl:DatatypeProperty ; rdfs:label "source URL"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:string .
+fkg:externalId a owl:DatatypeProperty ; rdfs:label "external ID"@en ; rdfs:domain fkg:Recipe ; rdfs:range xsd:string .
+
+fkg:ing_sprouted_beans_0000000001 a fkg:Ingredient ;
+    rdfs:label "Sprouted Beans"@en ;
+    skos:altLabel "अंकुरित दाल"@hi ;
+    fkg:hasReplacement fkg:ing_rolled_oats_0000000002 .
+fkg:ing_rolled_oats_0000000002 a fkg:Ingredient ; rdfs:label "Rolled Oats"@en .
+fkg:cuisine_test_regional_0000000001 a fkg:Cuisine ; rdfs:label "Test Regional"@en .
+fkg:diet_vegetarian_0000000001 a fkg:Diet ; rdfs:label "Vegetarian"@en .
+fkg:course_breakfast_0000000001 a fkg:Course ; rdfs:label "Breakfast"@en .
+
+fkg:recipe_test_sprout_bowl_0000000001 a fkg:Recipe ;
+    rdfs:label "Test Sprout Bowl"@en ;
+    rdfs:comment "Test Regional; Breakfast; Vegetarian; 35 min; Serves 4; Easy"@en ;
+    fkg:hasIngredient fkg:ing_sprouted_beans_0000000001 ;
+    fkg:hasCuisine fkg:cuisine_test_regional_0000000001 ;
+    fkg:belongsToDiet fkg:diet_vegetarian_0000000001 ;
+    fkg:hasCourse fkg:course_breakfast_0000000001 ;
+    fkg:prepTimeMinutes 15 ;
+    fkg:cookTimeMinutes 20 ;
+    fkg:totalTimeMinutes 35 ;
+    fkg:difficulty "Easy" ;
+    fkg:servings "4" ;
+    fkg:sourceUrl "https://example.org/recipes/test-sprout-bowl" ;
+    fkg:externalId "EX-REC-001" .
+
+fkg:recipe_test_oat_idli_0000000002 a fkg:Recipe ;
+    rdfs:label "Test Oat Idli"@en ;
+    rdfs:comment "Test Regional; Breakfast; Vegetarian; 510 min; Serves 3; Moderate"@en ;
+    fkg:hasIngredient fkg:ing_rolled_oats_0000000002 ;
+    fkg:hasCuisine fkg:cuisine_test_regional_0000000001 ;
+    fkg:belongsToDiet fkg:diet_vegetarian_0000000001 ;
+    fkg:hasCourse fkg:course_breakfast_0000000001 ;
+    fkg:prepTimeMinutes 10 ;
+    fkg:cookTimeMinutes 20 ;
+    fkg:fermentTimeMinutes 480 ;
+    fkg:totalTimeMinutes 510 ;
+    fkg:difficulty "Moderate" ;
+    fkg:servings "3" ;
+    fkg:sourceUrl "https://example.org/recipes/test-oat-idli" ;
+    fkg:externalId "EX-REC-002" .
