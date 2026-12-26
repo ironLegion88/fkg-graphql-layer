@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PathBuilder } from './PathBuilder'
+import * as EntityComparisonModule from './EntityComparison'
 import { EntityComparison } from './EntityComparison'
 import { ExplanationPanel } from './ExplanationPanel'
 import type {
@@ -315,6 +316,36 @@ describe('EntityComparison Component (UW-005, GQ-111, AC-107)', () => {
 
     expect(html).toContain('Analyzing common and unique types')
     expect(html).toContain('aria-live="polite"')
+  })
+
+  it('formats truncated shared neighbor counts as N of M', () => {
+    const summaryFn = (
+      EntityComparisonModule as unknown as Record<string, unknown>
+    ).sharedNeighborsSummary as
+      | ((result: {
+          shared_neighbors: GraphEntity[]
+          shared_neighbors_total: number
+          shared_neighbors_truncated: boolean
+        }) => string)
+      | undefined
+
+    expect(typeof summaryFn).toBe('function')
+
+    const items: GraphEntity[] = Array.from({ length: 50 }, (_, index) => ({
+      __typename: 'OntologyEntity',
+      id: `http://example.org/n${index}`,
+      label: `Neighbor ${index}`,
+      description: null,
+      kind: 'Region',
+    }))
+
+    expect(
+      summaryFn?.({
+        shared_neighbors: items,
+        shared_neighbors_total: 120,
+        shared_neighbors_truncated: true,
+      }),
+    ).toContain('50 of 120')
   })
 })
 
