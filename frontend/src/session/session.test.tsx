@@ -22,6 +22,7 @@ import {
 } from './sessionFile'
 import {
   checkCompatibility,
+  checkDeepLinkCompatibility,
   filterSessionForPartialRestore,
 } from './sessionCompatibility'
 import {
@@ -597,5 +598,29 @@ describe('SessionManager Component (UW-008, SE-001, SE-002)', () => {
     )
 
     expect(html).toBe('')
+  })
+})
+
+describe('checkDeepLinkCompatibility', () => {
+  it('returns warnings on profile and build mismatches', () => {
+    const warnings = checkDeepLinkCompatibility(
+      { profile: 'other-profile', build: 'old-build' },
+      mockProfile,
+      mockProfile.build_id,
+    )
+    expect(warnings).toHaveLength(2)
+    expect(warnings[0]).toMatch(/profile mismatch/i)
+    expect(warnings[1]).toMatch(/build mismatch/i)
+  })
+
+  it('returns no warnings when identifiers match or are omitted', () => {
+    expect(
+      checkDeepLinkCompatibility(
+        { profile: mockProfile.metadata.package_id, build: mockProfile.build_id },
+        mockProfile,
+        mockProfile.build_id,
+      ),
+    ).toEqual([])
+    expect(checkDeepLinkCompatibility({}, mockProfile, mockProfile.build_id)).toEqual([])
   })
 })

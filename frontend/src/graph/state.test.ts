@@ -13,6 +13,7 @@ import {
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
   initialUndoRedoStack,
+  isGraphMutationAction,
   mergeExpansion,
   pushUndoExpansion,
   redoExpansion,
@@ -866,6 +867,29 @@ describe('bounded graph state', () => {
       const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
       expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
       expect(Object.keys(undone.graph.relationships)).toHaveLength(0)
+    })
+
+    it('APPEND_NOTICE keeps existing notice and isGraphMutationAction ignores non-mutating actions', () => {
+      const a = entity('EntityA')
+      const base = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'RESTORE_DEEP_LINK',
+        entities: { [a.id]: a },
+        preferredSelectedId: a.id,
+      })
+      const warned = graphWorkspaceReducer(base, {
+        type: 'APPEND_NOTICE',
+        notice: 'Profile mismatch: expected wine.',
+      })
+      expect(warned.notice).toContain('Loaded 1 entities from shared link.')
+      expect(warned.notice).toContain('Profile mismatch: expected wine.')
+
+      expect(isGraphMutationAction({ type: 'SELECT_EXISTING_ENTITY', id: a.id })).toBe(false)
+      expect(isGraphMutationAction({ type: 'RESTORE_DEEP_LINK', entities: {}, preferredSelectedId: null })).toBe(false)
+      expect(isGraphMutationAction({ type: 'APPEND_NOTICE', notice: 'x' })).toBe(false)
+      expect(isGraphMutationAction({ type: 'UNDO' })).toBe(true)
+      expect(isGraphMutationAction({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
+      expect(isGraphMutationAction({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)
+      expect(isGraphMutationAction({ type: 'RESET_GRAPH' })).toBe(true)
     })
   })
 })

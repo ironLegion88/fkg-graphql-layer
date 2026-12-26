@@ -149,8 +149,28 @@ export type GraphWorkspaceAction =
     }
   | { type: 'CLEAR_CURSORS' }
   | { type: 'SET_NOTICE'; notice: string | null }
+  | { type: 'APPEND_NOTICE'; notice: string }
   | { type: 'CLEAR_BREADCRUMB' }
   | { type: 'SELECT_CLUSTER'; classIri: string | null }
+
+const GRAPH_MUTATION_ACTIONS = new Set<GraphWorkspaceAction['type']>([
+  'BEGIN_INSPECT_ENTITY',
+  'APPLY_EXPANSION',
+  'COMMIT_MULTI_HOP_RECORD',
+  'UNDO',
+  'REDO',
+  'COLLAPSE_NODE_EXPANSION',
+  'REMOVE_NODE',
+  'REMOVE_RELATIONSHIP',
+  'HIGHLIGHT_PATH',
+  'DRILL_DOWN_REPLACE',
+  'RESTORE_SESSION',
+  'RESET_GRAPH',
+])
+
+export function isGraphMutationAction(action: GraphWorkspaceAction): boolean {
+  return GRAPH_MUTATION_ACTIONS.has(action.type)
+}
 
 export const initialUndoRedoStack: UndoRedoStack = {
   undoStack: [],
@@ -1088,6 +1108,17 @@ export function graphWorkspaceReducer(
         ...state,
         notice: action.notice,
       }
+
+    case 'APPEND_NOTICE': {
+      const next = action.notice.trim()
+      if (!next) {
+        return state
+      }
+      return {
+        ...state,
+        notice: state.notice ? `${state.notice} ${next}` : next,
+      }
+    }
 
     case 'CLEAR_BREADCRUMB':
       return {

@@ -37,6 +37,8 @@ import {
   setAutoSaveEnabled,
   parseDeepLink,
   updateBrowserUrl,
+  checkDeepLinkCompatibility,
+  type DeepLinkState,
   type ExplorerSession,
 } from './session'
 import { VisibleGraphTable } from './views/VisibleGraphTable'
@@ -67,6 +69,7 @@ import {
   entityFilterCursorKey,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
+  isGraphMutationAction,
   mergeExpansion as mergeGraphExpansion,
   relationshipsForEntity,
   type ExpansionFilterOptions,
@@ -90,11 +93,19 @@ function isAbortError(err: unknown): boolean {
 }
 
 function App() {
-  const [workspace, dispatch] = useReducer(
+  const [workspace, rawDispatch] = useReducer(
     (state: typeof initialGraphWorkspaceState, action: GraphWorkspaceAction) =>
       graphWorkspaceReducer(state, action),
     initialGraphWorkspaceState,
   )
+  const autoSaveSuspendedRef = useRef(false)
+  const pendingDeepLinkRef = useRef<DeepLinkState | null>(null)
+  const dispatch = useCallback((action: GraphWorkspaceAction) => {
+    if (isGraphMutationAction(action)) {
+      autoSaveSuspendedRef.current = false
+    }
+    rawDispatch(action)
+  }, [])
   const {
     graph,
     selectedId,
@@ -234,6 +245,10 @@ function App() {
     // Check deep link URL hash first
     const deepLink = parseDeepLink()
     if (deepLink && deepLink.entities && deepLink.entities.length > 0) {
+      pendingDeepLinkRef.current = deepLink
+      autoSaveSuspendedRef.current = true
+      updateBrowserUrl({})
+
       if (deepLink.layout) setLayoutName(deepLink.layout)
       if (deepLink.direction) setDirection(deepLink.direction)
       if (deepLink.inferred !== undefined) setIncludeInferred(deepLink.inferred)
@@ -275,13 +290,28 @@ function App() {
     }
   }, [])
 
+  // Check pending deep link compatibility once the active profile finishes loading
+  useEffect(() => {
+    if (!profile || !pendingDeepLinkRef.current) return
+    const deepLink = pendingDeepLinkRef.current
+    pendingDeepLinkRef.current = null
+    const warnings = checkDeepLinkCompatibility(deepLink, profile, profile.build_id)
+    if (warnings.length > 0) {
+      rawDispatch({
+        type: 'APPEND_NOTICE',
+        notice: warnings.join(' '),
+      })
+    }
+  }, [profile])
+
   // Auto-save to localStorage with 2-second debounce (SE-002)
   useEffect(() => {
-    if (!autoSaveEnabled) return
+    if (!autoSaveEnabled || autoSaveSuspendedRef.current) return
     const entityCount = Object.keys(graph.entities).length
     if (entityCount === 0) return
 
     const timer = window.setTimeout(() => {
+      if (autoSaveSuspendedRef.current) return
       const camera = rendererRef.current?.getCamera()
       const node_positions = rendererRef.current?.getNodePositions()
       const session = serializeSession({
@@ -309,34 +339,6 @@ function App() {
     includeInferred,
     pinnedNodeIds,
     autoSaveEnabled,
-    profile?.metadata?.package_id,
-    profile?.build_id,
-  ])
-
-  // Update deep link URL hash as user explores (debounced 500ms, using replaceState to avoid history pollution)
-  useEffect(() => {
-    const entityIds = Object.keys(graph.entities)
-    if (entityIds.length === 0) return
-
-    const timer = window.setTimeout(() => {
-      updateBrowserUrl({
-        entities: entityIds,
-        selected: selectedId,
-        layout: layoutName,
-        direction: direction !== 'BOTH' ? direction : undefined,
-        inferred: includeInferred ? undefined : false,
-        profile: profile?.metadata?.package_id,
-        build: profile?.build_id || null,
-      })
-    }, 500)
-
-    return () => window.clearTimeout(timer)
-  }, [
-    graph.entities,
-    selectedId,
-    layoutName,
-    direction,
-    includeInferred,
     profile?.metadata?.package_id,
     profile?.build_id,
   ])
@@ -903,7 +905,8 @@ function App() {
   const resetGraph = useCallback(() => {
     invalidateInFlightRequests()
     dispatch({ type: 'RESET_GRAPH' })
-  }, [invalidateInFlightRequests])
+    updateBrowserUrl({})
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleRestoreSession = useCallback(
     (session: ExplorerSession) => {

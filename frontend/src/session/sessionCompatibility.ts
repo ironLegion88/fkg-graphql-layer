@@ -145,6 +145,37 @@ export function checkCompatibility(
   }
 }
 
+export interface DeepLinkCompatibilityInput {
+  profile?: string
+  build?: string | null
+}
+
+/**
+ * Checks a parsed deep link's profile and build identifiers against the active profile.
+ */
+export function checkDeepLinkCompatibility(
+  deepLink: DeepLinkCompatibilityInput,
+  profile: ActiveProfile,
+  currentBuildId?: string | null,
+): string[] {
+  const warnings: string[] = []
+  const activePackageId = profile.metadata?.package_id
+  if (activePackageId && deepLink.profile && deepLink.profile !== activePackageId) {
+    warnings.push(
+      `Profile mismatch: shared link is for profile "${deepLink.profile}", but active profile is "${activePackageId}".`,
+    )
+  }
+
+  const effectiveBuildId = currentBuildId ?? profile.build_id ?? null
+  if (effectiveBuildId && deepLink.build && deepLink.build !== effectiveBuildId) {
+    warnings.push(
+      `Build mismatch: shared link is for build "${deepLink.build}", but active build is "${effectiveBuildId}".`,
+    )
+  }
+
+  return warnings
+}
+
 /**
  * Creates a clean partial session by filtering out missing IRIs and any attached relationships.
  * Allows safe "Partial restore" when some resources are no longer in the store.

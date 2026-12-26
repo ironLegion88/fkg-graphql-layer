@@ -114,8 +114,15 @@ test.describe('Real-backend Wine sessions & deep links (SE-002, SE-003, OP-009)'
     await bancroftItem.click();
     await expect(page.locator('.graph-stats')).toContainText('3 nodes');
 
-    // Wait for any debounced hash write before testing that Reset clears it.
-    await expect.poll(() => new URL(page.url()).hash, { timeout: 2000 }).toContain('#entities=');
+    // Seed a hash so Reset proves it clears any pre-existing URL hash.
+    await page.evaluate(() => {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}#entities=stale`,
+      );
+    });
+    expect(new URL(page.url()).hash).toBe('#entities=stale');
 
     const directionGroup = page.locator('[role="group"][aria-label="Relationship direction"]');
     await directionGroup.locator('button', { hasText: /^Out$/ }).click();
