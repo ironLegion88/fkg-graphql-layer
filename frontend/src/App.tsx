@@ -579,6 +579,8 @@ function App() {
         initialGraph: workspaceRef.current.graph,
         targets,
         limits: DEFAULT_VISIBLE_LIMITS,
+        initialCursors: workspaceRef.current.nextCursorByFilter,
+        confirmedFilters,
         isActive: () => !controller.signal.aborted && reqId === expansionSeqRef.current,
         fetchExpansion: ({ filter, cursor }) =>
           expandGraph(
@@ -592,14 +594,14 @@ function App() {
             },
             controller.signal,
           ),
-        onExpansion: (expansion, { filter }, index) => {
+        onExpansion: (expansion, { filter }, index, stepConfirmedFilters) => {
           dispatch({
             type: 'APPLY_EXPANSION',
             expansion,
             requestId: reqId,
             filterOptions: filter,
             preserveNotice: index > 0,
-            confirmedFilters: index === 0 ? confirmedFilters : undefined,
+            confirmedFilters: stepConfirmedFilters,
           })
         },
       })
@@ -1096,6 +1098,8 @@ function App() {
           ctrlKey: event.ctrlKey,
           metaKey: event.metaKey,
           shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          repeat: event.repeat,
           key: event.key,
           isComposing: event.isComposing,
           target,

@@ -136,7 +136,7 @@ Other operator commands:
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 235 unit tests (vitest, 21 files)
+npm test                                      # 239 unit tests (vitest, 21 files)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests
