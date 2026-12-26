@@ -188,7 +188,7 @@ PROPERTY_INFO = {
     "equivalent_properties": [],
     "sub_properties": [],
     "super_properties": [],
-    "characteristics": ["FunctionalProperty"],
+    "characteristics": ["http://www.w3.org/2002/07/owl#FunctionalProperty"],
     "usage_count": 1,
     "annotations": [],
 }

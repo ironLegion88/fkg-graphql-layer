@@ -374,7 +374,7 @@ export function mockGraphQLResponse(
             equivalent_properties: [],
             sub_properties: [],
             super_properties: [],
-            characteristics: ['Asymmetric'],
+            characteristics: ['http://www.w3.org/2002/07/owl#AsymmetricProperty'],
             usage_count: 2500,
             annotations: [],
           },
@@ -387,14 +387,14 @@ export function mockGraphQLResponse(
         data: {
           get_build_status: {
             build_id: 'ca3f45ba12d4e1892790',
-            status: 'READY',
+            status: 'unknown',
             consistency: 'consistent',
             triple_count: 16263,
             inferred_count: 2456,
             semantic_profile: 'tier-m-indian-food',
-            reasoner_status: 'ACTIVE',
-            reasoner_name: 'rdfs-parity',
-            validation_summary: 'Clean',
+            reasoner_status: 'unknown',
+            reasoner_name: 'hermit',
+            validation_summary: 'unknown',
             unsatisfiable_classes: [],
             unsupported_constructs: [],
             findings: [],
@@ -452,6 +452,7 @@ export function mockGraphQLResponse(
   }
 
   if (query.includes('GetExplanation') || query.includes('get_explanation')) {
+    // The backend does not provide explanations yet; its resolver returns available: false.
     const handle = variables.handle;
     const unavailable = handle === 'unavailable';
     return {

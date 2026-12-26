@@ -104,7 +104,7 @@ test.describe('Ontology Semantic Inspector Navigation (AC-104, AC-106, TC-008)',
 
     // Verify total triples count (Food fixture scale)
     await expect(consistencyPanel).toContainText('16,263');
-    await expect(consistencyPanel).toContainText('rdfs-parity');
+    await expect(consistencyPanel).toContainText('hermit');
 
     // Verify no unsatisfiable classes
     await expect(page.locator('[data-testid="no-unsatisfiable-classes"]')).toBeVisible();

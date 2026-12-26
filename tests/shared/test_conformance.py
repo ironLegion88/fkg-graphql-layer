@@ -309,6 +309,7 @@ async def test_canonical_property_info_shape_matches_graphql_response(test_servi
     assert prop_info["iri"] == PROPERTY_INFO["iri"]
     assert prop_info["compact_iri"]["prefix"] == "vin"
     assert prop_info["compact_iri"]["local_name"] == "hasMaker"
+    assert all(c.startswith(("http://", "https://")) for c in PROPERTY_INFO["characteristics"])
 
 
 @pytest.mark.asyncio
