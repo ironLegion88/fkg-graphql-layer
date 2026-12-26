@@ -258,26 +258,24 @@ self, entity_id: str) -> GraphEntity | None:
             for term in terms
         ]
 
-    def _build_search_query(
+    def _build_search_queries(
         self,
         query: str,
         searchable_types: list[str],
         *,
         desc_filter: str = "",
-        limit: int | None = None,
-    ) -> tuple[str, dict[Variable, Literal | NamedNode]] | None:
+    ) -> list[tuple[str, dict[Variable, Literal | NamedNode]]]:
         trimmed = query.strip()
         if not trimmed:
-            return None
+            return []
 
         type_values = " ".join(searchable_types)
-        limit_clause = f"\n            LIMIT {int(limit)}" if limit is not None else ""
         exact_iri = self._exact_search_iri(trimmed)
         if exact_iri is not None:
             try:
                 exact_node = NamedNode(exact_iri)
             except ValueError:
-                return None
+                return []
             sparql = f"""
             SELECT DISTINCT ?entity ?exactIri
             WHERE {{
@@ -286,29 +284,70 @@ self, entity_id: str) -> GraphEntity | None:
               {desc_filter}
               FILTER(?entity = ?exactIri)
             }}
-            ORDER BY LCASE(STR(?entity)) STR(?entity){limit_clause}
+            ORDER BY LCASE(STR(?entity)) STR(?entity)
             """
-            return sparql, {Variable("exactIri"): exact_node}
+            return [(sparql, {Variable("exactIri"): exact_node})]
 
-        label_values = " ".join(self._search_label_predicates())
-        sparql = f"""
+        label_predicates = self._search_label_predicates()
+        first_label, *extra_labels = label_predicates
+        substitutions: dict[Variable, Literal | NamedNode] = {
+            Variable("needle"): Literal(trimmed)
+        }
+        primary_sparql = f"""
             SELECT DISTINCT ?entity ?needle
             WHERE {{
               VALUES ?entityType {{ {type_values} }}
               ?entity a ?entityType .
               {desc_filter}
               OPTIONAL {{
-                VALUES ?labelPredicate {{ {label_values} }}
-                ?entity ?labelPredicate ?label .
+                ?entity {first_label} ?label .
               }}
               FILTER(
-                CONTAINS(LCASE(REPLACE(STR(?entity), "^.*[#/]", "")), LCASE(STR(?needle))) ||
+                (CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) && CONTAINS(LCASE(REPLACE(STR(?entity), "^.*[#/]", "")), LCASE(STR(?needle)))) ||
                 (BOUND(?label) && isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
               )
             }}
-            ORDER BY LCASE(STR(?entity)) STR(?entity){limit_clause}
         """
-        return sparql, {Variable("needle"): Literal(trimmed)}
+        queries: list[tuple[str, dict[Variable, Literal | NamedNode]]] = [
+            (primary_sparql, substitutions)
+        ]
+        for pred in extra_labels:
+            extra_sparql = f"""
+            SELECT DISTINCT ?entity ?needle
+            WHERE {{
+              ?entity {pred} ?label .
+              {desc_filter}
+              FILTER(isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
+              FILTER EXISTS {{
+                VALUES ?entityType {{ {type_values} }}
+                ?entity a ?entityType .
+              }}
+            }}
+            """
+            queries.append((extra_sparql, substitutions))
+        return queries
+
+    def _query_matching_iris(
+        self,
+        queries: list[tuple[str, dict[Variable, Literal | NamedNode]]],
+        *,
+        deadline: float | None = None,
+    ) -> list[str]:
+        matched: set[str] = set()
+        for sparql, substitutions in queries:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
+            for solution in self._store.query(
+                sparql,
+                use_default_graph_as_union=True,
+                substitutions=substitutions,
+            ):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Search timed out")
+                entity_node = solution["entity"]
+                if isinstance(entity_node, NamedNode):
+                    matched.add(entity_node.value)
+        return sorted(matched, key=lambda iri: (iri.lower(), iri))
 
     def _search_entities(self, query: str, limit: int) -> list[GraphEntity]:
         searchable_types = [
@@ -318,22 +357,18 @@ self, entity_id: str) -> GraphEntity | None:
         if not searchable_types:
             return []
 
-        built = self._build_search_query(query, searchable_types, limit=limit)
-        if built is None:
+        queries = self._build_search_queries(query, searchable_types)
+        if not queries:
             return []
-        sparql, substitutions = built
 
+        matched_iris = self._query_matching_iris(queries)
         results: list[GraphEntity] = []
-        for solution in self._store.query(
-            sparql,
-            use_default_graph_as_union=True,
-            substitutions=substitutions,
-        ):
-            entity_node = solution["entity"]
-            if isinstance(entity_node, NamedNode):
-                entity = self._get_entity(entity_node.value)
-                if entity is not None and entity.kind != UNKNOWN_KIND:
-                    results.append(entity)
+        for entity_iri in matched_iris:
+            entity = self._get_entity(entity_iri)
+            if entity is not None and entity.kind != UNKNOWN_KIND:
+                results.append(entity)
+                if len(results) >= limit:
+                    break
         return results
 
     def _search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
@@ -367,29 +402,18 @@ self, entity_id: str) -> GraphEntity | None:
               ?entity ?descPredicate ?desc .
             """
 
-        built = self._build_search_query(
+        queries = self._build_search_queries(
             options.query,
             searchable_types,
             desc_filter=desc_filter,
         )
-        if built is None:
+        if not queries:
             return SearchResult(entities=(), total_matches=0)
-        sparql, substitutions = built
 
         # total_matches counts distinct matching IRIs before page hydration;
         # the page still filters Unknown entities, so totals can differ slightly
         # if a searchable class falls outside the configured categories.
-        matched_iris: list[str] = []
-        for solution in self._store.query(
-            sparql,
-            use_default_graph_as_union=True,
-            substitutions=substitutions,
-        ):
-            if deadline is not None and time.monotonic() > deadline:
-                raise TimeoutError("Search timed out")
-            entity_node = solution["entity"]
-            if isinstance(entity_node, NamedNode):
-                matched_iris.append(entity_node.value)
+        matched_iris = self._query_matching_iris(queries, deadline=deadline)
 
         total_matches = len(matched_iris)
         page_iris = matched_iris[options.offset : options.offset + options.limit]
