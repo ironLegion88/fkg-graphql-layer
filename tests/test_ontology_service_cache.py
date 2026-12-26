@@ -362,3 +362,37 @@ async def test_abandoned_cache_fill_exception_is_retrieved() -> None:
 
     assert "build-err" not in service._classes_cache
     assert not unhandled, unhandled
+
+
+async def test_overview_resolves_category_colors_without_private_repo_access() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    wine_iri = profile.prefixes.prefixes["vin"] + "Wine"
+    wine_color = profile.categories["Wine"].color
+    assert wine_color is not None
+
+    class _NoPrivateAccessRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return [_make_class(wine_iri, 7)]
+
+        async def get_inter_class_edges(
+            self,
+            class_iris: set[str],
+            limit: int = 500,
+            deadline: float | None = None,
+        ) -> list[tuple[str, str, str, int]]:
+            return []
+
+        def _resolve_iri(self, term: str) -> str:
+            raise AssertionError("service must not call private _resolve_iri")
+
+    service = OntologyService(_NoPrivateAccessRepo(), profile, build_id="build-color")
+    overview = await service.get_overview()
+
+    assert len(overview.clusters) == 1
+    assert overview.clusters[0].class_iri == wine_iri
+    assert overview.clusters[0].color == wine_color

@@ -502,10 +502,6 @@ self, entity_id: str) -> GraphEntity | None:
             groups=tuple(groups),
         )
 
-    def _has_outgoing_quads(self, entity_id: str) -> bool:
-        entity_node = _parse_named_node(entity_id)
-        return any(self._store.quads_for_pattern(entity_node, None, None, None))
-
     def _collect_relationship_keys(
         self,
         entity_id: str,
@@ -702,10 +698,7 @@ self, entity_id: str) -> GraphEntity | None:
 
         def resolve_entity(iri: str) -> GraphEntity | None:
             if iri not in entity_cache:
-                if not self._has_outgoing_quads(iri):
-                    entity_cache[iri] = None
-                else:
-                    entity_cache[iri] = self._get_entity(iri)
+                entity_cache[iri] = self._get_entity(iri)
             return entity_cache[iri]
 
         def hydrate(

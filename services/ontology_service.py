@@ -303,6 +303,15 @@ class OntologyService:
             deadline=deadline,
         )
 
+    def _resolve_profile_iri(self, term: str) -> str:
+        if ":" in term and not term.startswith("http"):
+            prefix, local = term.split(":", 1)
+            if prefix in self._profile.prefixes.prefixes:
+                return self._profile.prefixes.prefixes[prefix] + local
+        if not term.startswith("http"):
+            return self._profile.prefixes.base_iri + term
+        return term
+
     async def _build_overview(
         self,
         deadline: float | None = None,
@@ -326,11 +335,7 @@ class OntologyService:
         for cat in self._profile.categories.values():
             if cat.color:
                 for term in cat.class_iris:
-                    resolved = (
-                        self._semantic_repository._resolve_iri(term)
-                        if hasattr(self._semantic_repository, "_resolve_iri")
-                        else term
-                    )
+                    resolved = self._resolve_profile_iri(term)
                     class_to_color[resolved] = cat.color
                     class_to_color[term] = cat.color
 

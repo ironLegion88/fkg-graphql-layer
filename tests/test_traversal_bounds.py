@@ -443,6 +443,37 @@ async def test_compare_entities_samples_and_reports_truncation(
     assert result.shared_neighbors_truncated is True
 
 
+async def test_expand_graph_reads_each_neighbor_once(
+    real_store_root: Path,
+) -> None:
+    repository = open_graph_repository(real_store_root)
+    original_store = repository._store
+    neighbor_scans: Counter[str] = Counter()
+
+    class _ScanSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if s is not None and p is None and o is None and g is None and hasattr(s, "value"):
+                neighbor_scans[s.value] += 1
+            return original_store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(original_store, name)
+
+    repository._store = _ScanSpy()  # type: ignore[assignment]
+    try:
+        expansion = await repository.expand_graph(
+            HUB_IRI,
+            TraversalOptions(node_limit=3, edge_limit=3),
+        )
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(expansion.nodes) == 3
+    for node in expansion.nodes:
+        assert neighbor_scans[node.id] == 1, (node.id, neighbor_scans[node.id])
+
+
 async def test_get_relationships_stops_collecting_at_edge_limit(
     real_store_root: Path,
 ) -> None:
