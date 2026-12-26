@@ -817,5 +817,55 @@ describe('bounded graph state', () => {
       expect(cappedState.nextCursorByFilter[keyB]).toBeUndefined()
       expect(cappedState.notice).toContain('Visible graph limit reached')
     })
+
+    it('records one undo entry for a multi-bucket preview confirmation', () => {
+      const hub = entity('PreviewHub')
+      const outNeighbor = entity('OutDish')
+      const inNeighbor = entity('InRecipe')
+      const outFilter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const inFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'] }
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [outNeighbor],
+          relationships: [relationship(hub, outNeighbor, 'pairsWellWith')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+        preserveNotice: false,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [inNeighbor],
+          relationships: [relationship(inNeighbor, hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-in-p2' },
+        },
+        requestId: 2,
+        filterOptions: inFilter,
+        preserveNotice: true,
+      })
+
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(2)
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
+      expect(Object.keys(undone.graph.relationships)).toHaveLength(0)
+    })
   })
 })
