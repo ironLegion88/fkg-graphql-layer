@@ -38,6 +38,13 @@ function compactIri(iri: string): string {
   return iri
 }
 
+export function isTraversablePredicate(
+  iri: string,
+  traversableNames: readonly string[],
+): boolean {
+  return traversableNames.includes(compactIri(iri))
+}
+
 export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   propertyInfo,
   onNavigate,

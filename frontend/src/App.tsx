@@ -2087,6 +2087,7 @@ function App() {
         const propName = propIri.includes('#') ? propIri.split('#')[1] : propIri.split('/').pop() || propIri
         toggleRelation(propName)
       }}
+      traversablePredicates={RELATION_OPTIONS}
       onWhyClick={(handle) => handleOpenExplanation(handle, selectedRelationship)}
       traversalControls={traversalControlsBlock}
     />

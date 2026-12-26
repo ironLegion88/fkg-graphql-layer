@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ResourceInspector } from './ResourceInspector'
 import { ClassInspector } from './ClassInspector'
-import { PropertyInspector } from './PropertyInspector'
+import { PropertyInspector, isTraversablePredicate } from './PropertyInspector'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import { InspectorPanel } from './InspectorPanel'
@@ -184,6 +184,20 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('producesWine')
     expect(html).toContain('Functional')
     expect(html).toContain('Asymmetric')
+  })
+
+  it('PropertyInspector hides Filter by Predicate when onFilterByProperty is omitted and matches traversable names', () => {
+    expect(isTraversablePredicate('http://example.org/wine#locatedIn', ['hasMaker', 'locatedIn'])).toBe(true)
+    expect(isTraversablePredicate('http://example.org/wine#hasColor', ['hasMaker', 'locatedIn'])).toBe(false)
+    expect(isTraversablePredicate('http://example.org/wine/locatedIn', ['locatedIn'])).toBe(true)
+
+    const withoutFilter = renderToString(<PropertyInspector propertyInfo={mockPropertyInfo} />)
+    expect(withoutFilter).not.toContain('Filter by Predicate')
+
+    const withFilter = renderToString(
+      <PropertyInspector propertyInfo={mockPropertyInfo} onFilterByProperty={() => {}} />,
+    )
+    expect(withFilter).toContain('Filter by Predicate')
   })
 
   // 5. Consistency Panel Tests
