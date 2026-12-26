@@ -467,7 +467,7 @@ def test_concurrent_calls_across_two_event_loops_do_not_deadlock() -> None:
 
         try:
             results[name] = asyncio.run(body())
-        except Exception as exc:
+        except TimeoutError as exc:
             results[name] = exc
 
     t1 = threading.Thread(target=run_loop, args=("loop1",))
