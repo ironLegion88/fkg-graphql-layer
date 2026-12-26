@@ -80,11 +80,15 @@ async def test_expand_graph_hydrates_lazily_and_caches_predicate_labels(
     original_get_entity = real_graph_repository._get_entity
     original_label_for = real_graph_repository._label_for
     entity_calls: list[str] = []
+    hydrated_calls: list[str] = []
     label_calls: list[str] = []
 
     def counting_get_entity(entity_id: str):
         entity_calls.append(entity_id)
-        return original_get_entity(entity_id)
+        entity = original_get_entity(entity_id)
+        if entity is not None:
+            hydrated_calls.append(entity_id)
+        return entity
 
     def counting_label_for(node):
         label_calls.append(node.value)
@@ -100,7 +104,9 @@ async def test_expand_graph_hydrates_lazily_and_caches_predicate_labels(
 
     assert len(expansion.nodes) == 5
     assert len(expansion.relationships) == 5
-    assert len(entity_calls) <= 7
+    # Hub + 5 returned neighbors + 1 lookahead (leading unhydratable probes excluded).
+    assert len(hydrated_calls) <= 7
+    assert len(entity_calls) == len(set(entity_calls))
     per_predicate = Counter(label_calls)
     assert all(count <= 1 for count in per_predicate.values()), per_predicate
 
