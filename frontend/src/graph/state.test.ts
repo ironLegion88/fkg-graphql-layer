@@ -990,6 +990,7 @@ describe('bounded graph state', () => {
       state = graphWorkspaceReducer(state, {
         type: 'SET_CONFIRMED_FILTERS',
         entityId: hub.id,
+        panelFilter,
         filters: subsetPlan.buckets,
       })
       state = graphWorkspaceReducer(state, {
@@ -1064,6 +1065,243 @@ describe('bounded graph state', () => {
       expect(
         getPendingExpansionTargets(hub.id, panelFilter, removed.nextCursorByFilter, removed.confirmedFiltersByEntity),
       ).toEqual([])
+    })
+
+    it('prefers a newer confirmed subset over an older panel cursor and ignores it when panel filters change', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const changedDirection = { direction: 'OUTGOING' as const, relations: [], includeInferred: true }
+      const changedRelation = { direction: 'BOTH' as const, relations: ['hasIngredient'], includeInferred: true }
+      const changedInferred = { direction: 'BOTH' as const, relations: [], includeInferred: false }
+
+      // Step 1: Expand with panel filter leaving an older panel cursor
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('PanelNode1')],
+          relationships: [relationship(hub, entity('PanelNode1'), 'hasIngredient')],
+          page_info: { truncated: true, next_cursor: 'cursor-panel-p2' },
+        },
+        requestId: 1,
+        filterOptions: panelFilter,
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: panelFilter, cursor: 'cursor-panel-p2' }])
+
+      // Step 2: Confirm a subset under the same panel filter (newer than panel cursor)
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('SubsetNode1')],
+          relationships: [relationship(entity('SubsetNode1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-subset-p2' },
+        },
+        requestId: 2,
+        filterOptions: subsetFilter,
+        confirmedFilters: {
+          panelFilterKey: canonicalExpansionFilterKey(panelFilter),
+          filters: [subsetFilter],
+        },
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetFilter, cursor: 'cursor-subset-p2' }])
+
+      // Step 3: Changing direction, relations, or includeInferred ignores the old subset
+      expect(
+        getPendingExpansionTargets(hub.id, changedDirection, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+      expect(
+        getPendingExpansionTargets(hub.id, changedRelation, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+      expect(
+        getPendingExpansionTargets(hub.id, changedInferred, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // If the changed filter itself has a panel cursor, that panel cursor is returned
+      const withChangedCursor = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('OutNode1')],
+            relationships: [relationship(hub, entity('OutNode1'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-out-p2' },
+          },
+          requestId: 3,
+          filterOptions: changedDirection,
+        },
+      )
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          changedDirection,
+          withChangedCursor.nextCursorByFilter,
+          withChangedCursor.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: changedDirection, cursor: 'cursor-out-p2' }])
+
+      // Step 4: Exhausting the confirmed subset does not fall back to the stale panel cursor
+      const exhausted = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 4 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('SubsetNode2')],
+            relationships: [relationship(entity('SubsetNode2'), hub, 'hasCuisine')],
+            page_info: { truncated: false, next_cursor: null },
+          },
+          requestId: 4,
+          filterOptions: subsetFilter,
+        },
+      )
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, exhausted.nextCursorByFilter, exhausted.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // Step 5: An explicit expansion with the panel filter clears the confirmed subset so the panel cursor wins
+      const explicitPanel = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 5 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('PanelNode2')],
+            relationships: [relationship(hub, entity('PanelNode2'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-panel-p3' },
+          },
+          requestId: 5,
+          filterOptions: panelFilter,
+          confirmedFilters: null,
+        },
+      )
+      expect(explicitPanel.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          explicitPanel.nextCursorByFilter,
+          explicitPanel.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: panelFilter, cursor: 'cursor-panel-p3' }])
+    })
+
+    it('restores confirmedFiltersByEntity together with cursors on undo, redo, and collapse', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Confirm subset A
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a-1' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+      // Confirm subset B
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b-1' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Undo B -> subset A and cursor-a-1 are both restored
+      const undoneB = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, undoneB.nextCursorByFilter, undoneB.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a-1' }])
+
+      // Redo B -> subset B and cursor-b-1 are both restored
+      const redoneB = graphWorkspaceReducer(undoneB, { type: 'REDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, redoneB.nextCursorByFilter, redoneB.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Confirm "all groups" clears confirmed filters; undo restores subset B
+      const allExpanded = graphWorkspaceReducer(
+        graphWorkspaceReducer(redoneB, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 4 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('All1')],
+            relationships: [relationship(hub, entity('All1'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-all-1' },
+          },
+          requestId: 4,
+          filterOptions: panelFilter,
+          confirmedFilters: null,
+        },
+      )
+      expect(allExpanded.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      const undoneAll = graphWorkspaceReducer(allExpanded, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, undoneAll.nextCursorByFilter, undoneAll.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Collapse B restores subset A
+      const collapsedB = graphWorkspaceReducer(redoneB, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: 'B1' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          collapsedB.nextCursorByFilter,
+          collapsedB.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a-1' }])
+
+      // Removing hub clears confirmed filters; undo restores them
+      const removed = graphWorkspaceReducer(redoneB, { type: 'REMOVE_NODE', nodeId: hub.id })
+      expect(removed.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      const undoneRemove = graphWorkspaceReducer(removed, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undoneRemove.nextCursorByFilter,
+          undoneRemove.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
     })
   })
 })

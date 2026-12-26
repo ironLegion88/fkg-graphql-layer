@@ -67,6 +67,7 @@ import { PathBuilder, EntityComparison, ExplanationPanel } from './exploration'
 import CytoscapeGraph, { type GraphRendererHandle } from './graph/CytoscapeGraph'
 import { ExpansionPreviewDialog } from './graph/ExpansionPreviewDialog'
 import {
+  canonicalExpansionFilterKey,
   DEFAULT_VISIBLE_LIMITS,
   entityFilterCursorKey,
   getPendingExpansionTargets,
@@ -76,6 +77,7 @@ import {
   mergeExpansion as mergeGraphExpansion,
   planPreviewExpansion,
   relationshipsForEntity,
+  type ConfirmedEntityFilters,
   type ExpansionFilterOptions,
   type ExpansionRecord,
   type GraphWorkspaceAction,
@@ -497,7 +499,13 @@ function App() {
         expansionRequest(entity.id, null),
         controller.signal,
       )
-      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId, filterOptions })
+      dispatch({
+        type: 'APPLY_EXPANSION',
+        expansion,
+        requestId: reqId,
+        filterOptions,
+        confirmedFilters: null,
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -522,6 +530,7 @@ function App() {
     relations: string[] = selectedRelations,
     inferred: boolean = includeInferred,
     preserveNotice = false,
+    confirmedFilters?: ConfirmedEntityFilters | null,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -551,6 +560,7 @@ function App() {
         requestId: reqId,
         filterOptions,
         preserveNotice,
+        confirmedFilters,
       })
     } catch (err) {
       if (isAbortError(err)) return
@@ -572,6 +582,7 @@ function App() {
   async function runExpansionTargets(
     entityId: string,
     targets: Array<{ filter: ExpansionFilterOptions; cursor: string | null }>,
+    confirmedFilters?: ConfirmedEntityFilters | null,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -608,6 +619,7 @@ function App() {
           requestId: reqId,
           filterOptions: filter,
           preserveNotice: index > 0,
+          confirmedFilters: index === 0 ? confirmedFilters : undefined,
         })
       }
     } catch (err) {
@@ -691,6 +703,8 @@ function App() {
           direction,
           selectedRelations,
           includeInferred,
+          false,
+          null,
         )
         setPreviewTargetEntity(null)
         setExpansionPreview(null)
@@ -712,6 +726,8 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       setPreviewTargetEntity(null)
       setExpansionPreview(null)
@@ -741,7 +757,6 @@ function App() {
     const plan = planPreviewExpansion(selectedGroups, previewGroups, includeInferred)
 
     if (plan.mode === 'all') {
-      dispatch({ type: 'SET_CONFIRMED_FILTERS', entityId: targetEntity.id, filters: [] })
       const activeCursor =
         workspaceRef.current.nextCursorByFilter[
           entityFilterCursorKey(targetEntity.id, {
@@ -756,11 +771,21 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       return
     }
 
-    dispatch({ type: 'SET_CONFIRMED_FILTERS', entityId: targetEntity.id, filters: plan.buckets })
+    const panelFilterKey = canonicalExpansionFilterKey({
+      direction,
+      relations: selectedRelations,
+      includeInferred,
+    })
+    const confirmedFilters: ConfirmedEntityFilters = {
+      panelFilterKey,
+      filters: plan.buckets,
+    }
     const targets = plan.buckets.map((bucket) => ({
       filter: bucket,
       cursor:
@@ -775,10 +800,12 @@ function App() {
         only.filter.direction ?? 'BOTH',
         only.filter.relations ? [...only.filter.relations] : [],
         only.filter.includeInferred ?? true,
+        false,
+        confirmedFilters,
       )
       return
     }
-    await runExpansionTargets(targetEntity.id, targets)
+    await runExpansionTargets(targetEntity.id, targets, confirmedFilters)
   }
 
   function cancelMultiHop() {
@@ -876,6 +903,7 @@ function App() {
               relations: selectedRelations,
               includeInferred,
             },
+            confirmedFilters: null,
           })
 
           if (result.limitReached) {
