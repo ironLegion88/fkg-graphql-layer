@@ -45,6 +45,7 @@ import {
 import { VisibleGraphTable } from './views/VisibleGraphTable'
 import { GraphSummary } from './accessibility/GraphSummary'
 import { ReducedMotionProvider, ReducedMotionToggle } from './accessibility/ReducedMotion'
+import { resolveGlobalShortcut } from './accessibility/shortcuts'
 import {
   type GraphEntity,
   type GraphRelationship,
@@ -375,39 +376,6 @@ function App() {
     profile?.metadata?.package_id,
     profile?.build_id,
   ])
-
-  // Global keyboard shortcuts: Ctrl+K (Palette), Ctrl+S (Save), Ctrl+O (Open/Restore)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setIsCommandPaletteOpen(true)
-        return
-      }
-
-      const target = e.target as HTMLElement | null
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-
-      if (isInput) return
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        setSessionManagerTab('save')
-        setIsSessionManagerOpen(true)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        setSessionManagerTab('restore')
-        setIsSessionManagerOpen(true)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   const RELATION_OPTIONS = useMemo(() => {
     return profile?.predicates.filter((p) => !p.hidden && p.traversable).map((p) => p.name) || []
@@ -1110,29 +1078,42 @@ function App() {
     dispatch({ type: 'REMOVE_NODE', nodeId: selectedId })
   }
 
-  // Keyboard shortcut listener for Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z / Ctrl+Y)
+  // Global keyboard shortcuts: Palette (Ctrl+K), Save (Ctrl+S), Restore (Ctrl+O), Undo/Redo (Ctrl+Z/Y)
+  const hasOtherModalOpen = isSessionManagerOpen || isPreviewDialogOpen || isExplanationOpen
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null
-      const tagName = target?.tagName?.toLowerCase()
-      if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') return
+      const shortcut = resolveGlobalShortcut(
+        {
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          key: event.key,
+          isComposing: event.isComposing,
+          target,
+        },
+        { hasOtherModalOpen },
+      )
+      if (!shortcut) return
 
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (event.shiftKey) {
-          event.preventDefault()
-          handleRedo()
-        } else {
-          event.preventDefault()
-          handleUndo()
-        }
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        event.preventDefault()
+      event.preventDefault()
+      if (shortcut === 'palette') {
+        setIsCommandPaletteOpen(true)
+      } else if (shortcut === 'save') {
+        setSessionManagerTab('save')
+        setIsSessionManagerOpen(true)
+      } else if (shortcut === 'restore') {
+        setSessionManagerTab('restore')
+        setIsSessionManagerOpen(true)
+      } else if (shortcut === 'undo') {
+        handleUndo()
+      } else if (shortcut === 'redo') {
         handleRedo()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleRedo, handleUndo])
+  }, [handleRedo, handleUndo, hasOtherModalOpen])
 
   function toggleRelation(relation: string) {
     setSelectedRelations((current) => {
