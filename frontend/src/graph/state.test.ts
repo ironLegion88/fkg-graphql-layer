@@ -757,11 +757,7 @@ describe('bounded graph state', () => {
         requestId: 1,
         filterOptions: { direction: 'OUTGOING' },
       })
-      // Second sequential expansion (non-truncated) with preserveNotice keeps truncation notice
-      state = graphWorkspaceReducer(state, {
-        type: 'BEGIN_EXPANSION_REQUEST',
-        requestId: 2,
-      })
+      // Second sequential bucket (non-truncated) with preserveNotice keeps truncation notice
       state = graphWorkspaceReducer(state, {
         type: 'APPLY_EXPANSION',
         expansion: {
@@ -770,15 +766,31 @@ describe('bounded graph state', () => {
           relationships: [relationship(n2, a, 'relB')],
           page_info: { truncated: false, next_cursor: null },
         },
-        requestId: 2,
+        requestId: 1,
         filterOptions: { direction: 'INCOMING' },
         preserveNotice: true,
       })
       expect(state.notice).toBe('More relationships are available for this entity.')
       expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
 
-      // Collapse latest expansion on EntityA leaves earlier OUTGOING cursor intact
-      state = graphWorkspaceReducer(state, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: n2.id })
+      // Collapse a separate later expansion on EntityA: earlier OUTGOING cursor stays intact
+      const nLater = entity('NLater')
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: a,
+          nodes: [nLater],
+          relationships: [relationship(nLater, a, 'relLater')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: { direction: 'INCOMING' },
+      })
+      state = graphWorkspaceReducer(state, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: nLater.id })
       expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
 
       // Add EntityB cursor then remove EntityA -> only EntityA keys are pruned
