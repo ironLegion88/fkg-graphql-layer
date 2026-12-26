@@ -41,7 +41,7 @@ test.describe('Real-backend Wine semantic kinds and type provenance (SM-001, SM-
     await page.locator('#tab-classes-btn').click();
     await expect(page.locator('#tab-classes-panel')).toBeVisible();
     await page.getByLabel('Filter classes by name').fill('wine');
-    const wineClassBtn = page.locator(`.tree-label-btn[title$="(${WINE_CLASS_IRI})"]`);
+    const wineClassBtn = page.locator(`.tree-label-btn[title$="(${WINE_CLASS_IRI})"]`).first();
     await expect(wineClassBtn).toBeVisible();
     await wineClassBtn.click();
 
