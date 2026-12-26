@@ -115,9 +115,16 @@ export interface ExecuteExpansionTargetsOptions {
   initialGraph: ExplorerGraph
   targets: ReadonlyArray<ExpansionTarget>
   limits?: VisibleGraphLimits
+  initialCursors?: Record<string, string | null>
+  confirmedFilters?: ConfirmedEntityFilters | null
   fetchExpansion: (target: ExpansionTarget) => Promise<GraphExpansion>
   isActive: () => boolean
-  onExpansion: (expansion: GraphExpansion, target: ExpansionTarget, index: number) => void
+  onExpansion: (
+    expansion: GraphExpansion,
+    target: ExpansionTarget,
+    index: number,
+    confirmedFilters?: ConfirmedEntityFilters | null,
+  ) => void
 }
 
 export async function executeExpansionTargets(
@@ -125,6 +132,8 @@ export async function executeExpansionTargets(
 ): Promise<void> {
   const limits = options.limits ?? DEFAULT_VISIBLE_LIMITS
   let currentGraph = options.initialGraph
+  let currentCursors = options.initialCursors ? { ...options.initialCursors } : {}
+  let pendingConfirmedFilters = options.confirmedFilters
 
   for (let index = 0; index < options.targets.length; index++) {
     if (!options.isActive()) break
@@ -137,8 +146,26 @@ export async function executeExpansionTargets(
     const target = options.targets[index]
     const expansion = await options.fetchExpansion(target)
     if (!options.isActive()) break
-    currentGraph = mergeExpansion(currentGraph, expansion, limits).graph
-    options.onExpansion(expansion, target, index)
+    const result = mergeExpansion(currentGraph, expansion, limits)
+    currentGraph = result.graph
+
+    const cursorKey = entityFilterCursorKey(expansion.center.id, target.filter)
+    const previousCursor = currentCursors[cursorKey] ?? null
+    const nextCursor = result.limitReached ? null : expansion.page_info.next_cursor
+    currentCursors = withCursorValue(currentCursors, cursorKey, nextCursor)
+
+    const hasChanges =
+      result.record.addedNodeIds.length > 0 || result.record.addedRelationshipIds.length > 0
+    const cursorChanged = previousCursor !== nextCursor
+    const shouldAttachConfirmed =
+      pendingConfirmedFilters !== undefined &&
+      (hasChanges || cursorChanged || index === options.targets.length - 1)
+    const confirmedForStep = shouldAttachConfirmed ? pendingConfirmedFilters : undefined
+    if (shouldAttachConfirmed) {
+      pendingConfirmedFilters = undefined
+    }
+
+    options.onExpansion(expansion, target, index, confirmedForStep)
   }
 }
 

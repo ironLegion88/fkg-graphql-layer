@@ -1715,5 +1715,87 @@ describe('bounded graph state', () => {
         ),
       ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
     })
+
+    it('records and undoes confirmedFilters when the first bucket of a multi-bucket confirmation is empty', async () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB0 = { direction: 'OUTGOING' as const, relations: ['hasPairing'], includeInferred: true }
+      const subsetB1 = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+      const confirmedB = { panelFilterKey: panelKey, filters: [subsetB0, subsetB1] }
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      await executeExpansionTargets({
+        initialGraph: state.graph,
+        targets: [
+          { filter: subsetB0, cursor: null },
+          { filter: subsetB1, cursor: null },
+        ],
+        initialCursors: state.nextCursorByFilter,
+        confirmedFilters: confirmedB,
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          if (target.filter === subsetB0) {
+            return {
+              center: hub,
+              nodes: [],
+              relationships: [],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [entity('B1')],
+            relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+            page_info: { truncated: true, next_cursor: 'cursor-b1' },
+          }
+        },
+        onExpansion: (exp, { filter }, index, stepConfirmedFilters) => {
+          state = graphWorkspaceReducer(state, {
+            type: 'APPLY_EXPANSION',
+            expansion: exp,
+            requestId: 3,
+            filterOptions: filter,
+            preserveNotice: index > 0,
+            confirmedFilters: stepConfirmedFilters,
+          })
+        },
+      })
+
+      expect(state.graph.entities['B1']).toBeDefined()
+      expect(state.confirmedFiltersByEntity[hub.id]).toEqual(confirmedB)
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(undone.graph.entities['B1']).toBeUndefined()
+      expect(undone.graph.entities['A1']).toBeDefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undone.nextCursorByFilter,
+          undone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a' }])
+    })
   })
 })
