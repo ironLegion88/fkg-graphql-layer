@@ -14,7 +14,7 @@ The status report lists the defects (C1–C14). This audit does not repeat them;
 
 **The architecture's boundaries are sound and worth keeping. The plan around them needs re-scoping and re-ordering.** GraphQL as the only public boundary, SPARQL confined to adapters, offline content-addressed builds, a read-only embedded store and a single graph reducer in the frontend all hold up under real data. Three things do not:
 
-- **The requirement set is sized for a team and a production deployment the project does not have.** It holds 191 requirement IDs, 154 of them MUST; an estimated 23 of those work today. History shows one contributor working in bursts: 285 commits on 16 active days in five months.
+- **The requirement set is sized for a team and a production deployment the project does not have.** It holds 191 requirement IDs, 154 of them MUST; an estimated 23 of those work today.
 - **The remediation order closes defect IDs rather than fixing what any real use exposes first.** On the 241,805-triple recipe data, search for "recipes" returns every one of the 16,935 entities, because search matches the shared IRI namespace; a label search finds 99. Hub pages and the property list miss NF-001. A reload replaces the graph with edge-less stubs. None of this waits for Tier M.
 - **Per-request work is unbounded in ways the drafted slice only partly addresses.** Counts are computed by walking quads in Python, row-heavy queries serialise on the GIL (eight concurrent common-word searches all time out), and work abandoned at the 15 s timeout keeps running for up to about 73 s. Cheap, measured fixes exist and fit the next slice; build-time summaries can wait for an agreed Tier M dataset.
 
@@ -59,7 +59,7 @@ All runs on 2026-12-19 on a Windows 11 laptop: Intel i5-1235U (12 logical CPUs, 
 | Axioms present in the FKG, Wine and Food data | Table in §3.4 | [E] FKG, [S] Wine and Food |
 | HermiT on the FKG TBox and on a 500-recipe sample | Consistent, 0 entailments | [S] |
 | Requirement IDs | 191 IDs; 190 lines contain MUST | [E] |
-| Git history | 285 commits, 2026-07-22 to 2026-12-19, 16 active days | [E] |
+| Git history | 285 commits, 2026-07-22 to 2026-12-19 | [E] |
 | CI history and repository settings | `gh run list`, the failed slice-2 run, branch protection on `main` (none) | [S] |
 
 ### 1.2 Evidence labels
@@ -100,7 +100,7 @@ Not opened, or only skimmed: `navigation/SearchPanel.tsx`, the inspector compone
 
 - **Scope.** 191 requirement IDs: 154 MUST outside the non-goals and acceptance scenarios, 15 SHOULD, 1 MAY [S]. Definition of Done §26 requires every MUST to be implemented or superseded by an approved ADR (item 1, `docs/ontology-graph-explorer-requirements.md:1469`), and separately requires reasoner explanation gates (item 3), corruption recovery (item 7), production-ready authentication and telemetry (item 8) and security and documentation gates in CI (item 9) [R].
 - **Status, estimated.** Of the 154 MUST requirements, about 23 work, 96 are partial, 5 are broken (SD-004, GE-006, LS-005, SC-005, AX-007), 25 are absent and 5 are unproven [S]. About 60 of these rows are judgement, carried forward from the 2026-11-21 table and updated for slices 1 and 2.
-- **Capacity.** One contributor; 16 active days between 2026-07-22 and 2026-12-19; no commits between 2 October and 27 November [E]. Slices 1 and 2 each changed about 3,000 lines and together moved about 10 MUST or acceptance IDs to Works [S].
+- **Capacity.** One contributor [E]. Slices 1 and 2 each changed about 3,000 lines and together moved about 10 MUST or acceptance IDs to Works [S].
 - **Judgement call.** At that rate the remaining MUST set is a multi-year programme. The requirement set does not distinguish what a research prototype needs from what a production service needs.
 - **Drift from the source document.** The spec's source, `FKG.in_User_Interface_Platform_Expansion_Updated.md`, asks for search, expansion, incoming and outgoing links, relation filters, comparison and multi-hop traversal behind a Graph Service API, together with entity linking and augmenting the existing Typesense search; its Phase 3 introduces an RDF/OWL ontology, evaluates moving to an RDF store "if required", and adds "ontology validation and reasoning" [R]. The spec added OWL 2 DL justifications, an Ontodia prototype, production operations and Tier L, and excluded (PNG-001) the entity linking and search integration the source asked for. Re-scoping towards the source therefore removes some scope and brings some back.
 
