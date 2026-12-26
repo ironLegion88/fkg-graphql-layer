@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ArrowLeft,
   ArrowRight,
   RotateCcw,
   Boxes,
@@ -58,6 +59,18 @@ function getEntityKindIcon(entity: GraphEntity) {
     return <Tag size={14} className="kind-icon property-icon" aria-hidden="true" />
   }
   return <Circle size={12} className="kind-icon individual-icon" aria-hidden="true" />
+}
+
+export type EdgeDirection = 'In' | 'Out'
+
+export function relationshipDirectionFor(
+  rel: Pick<GraphRelationship, 'source' | 'target'>,
+  focalEntityId?: string | null,
+): EdgeDirection {
+  if (focalEntityId && rel.target.id === focalEntityId && rel.source.id !== focalEntityId) {
+    return 'In'
+  }
+  return 'Out'
 }
 
 export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({
@@ -162,8 +175,8 @@ export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({
           valB = b.target.label || b.target.id
           break
         case 'direction':
-          valA = a.relation
-          valB = b.relation
+          valA = relationshipDirectionFor(a, selectedEntityId)
+          valB = relationshipDirectionFor(b, selectedEntityId)
           break
         case 'is_inferred':
           return sortDirection === 'asc'
@@ -178,7 +191,7 @@ export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({
       const cmp = valA.localeCompare(valB)
       return sortDirection === 'asc' ? cmp : -cmp
     })
-  }, [filteredRelationships, sortColumn, sortDirection])
+  }, [filteredRelationships, sortColumn, sortDirection, selectedEntityId])
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(sortedRelationships.length / pageSize))
@@ -471,10 +484,26 @@ export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({
 
                     {/* Direction */}
                     <td className="td-direction">
-                      <span className="direction-indicator" title="Directed Outgoing Relationship">
-                        <ArrowRight size={13} aria-hidden="true" />
-                        <span className="direction-label">Out</span>
-                      </span>
+                      {(() => {
+                        const dir = relationshipDirectionFor(rel, selectedEntityId)
+                        return (
+                          <span
+                            className="direction-indicator"
+                            title={
+                              dir === 'In'
+                                ? 'Directed Incoming Relationship'
+                                : 'Directed Outgoing Relationship'
+                            }
+                          >
+                            {dir === 'In' ? (
+                              <ArrowLeft size={13} aria-hidden="true" />
+                            ) : (
+                              <ArrowRight size={13} aria-hidden="true" />
+                            )}
+                            <span className="direction-label">{dir}</span>
+                          </span>
+                        )
+                      })()}
                     </td>
 
                     {/* Is Inferred (Non-color cues: icon + text + border style) */}
