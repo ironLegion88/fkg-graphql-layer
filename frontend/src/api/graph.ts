@@ -375,6 +375,8 @@ const compareEntitiesQuery = `
         description
         ... on OntologyEntity { kind }
       }
+      shared_neighbors_total
+      shared_neighbors_truncated
     }
   }
 `

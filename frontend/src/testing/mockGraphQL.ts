@@ -441,6 +441,8 @@ export function mockGraphQLResponse(
       unique_properties_a: ['http://foodkg.org/ontology/food#hasIngredient'],
       unique_properties_b: ['http://foodkg.org/ontology/food#pairsWellWith'],
       shared_neighbors: [mockEntities.cuisineHyd],
+      shared_neighbors_total: 1,
+      shared_neighbors_truncated: false,
     };
     return {
         data: {

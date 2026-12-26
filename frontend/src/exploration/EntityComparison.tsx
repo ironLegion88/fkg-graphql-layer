@@ -20,6 +20,18 @@ import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildComparisonTree } from '../views/treeBuilders'
 import './EntityComparison.css'
 
+export function sharedNeighborsSummary(
+  result: Pick<
+    ComparisonResult,
+    'shared_neighbors' | 'shared_neighbors_total' | 'shared_neighbors_truncated'
+  >,
+): string {
+  if (result.shared_neighbors_truncated) {
+    return `${result.shared_neighbors.length} of ${result.shared_neighbors_total}`
+  }
+  return `${result.shared_neighbors.length}`
+}
+
 export interface EntityComparisonProps {
   currentEntity?: GraphEntity | null
   pinnedEntities?: GraphEntity[]
@@ -628,7 +640,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
               <div className="diff-section">
                 <div className="diff-section-header">
                   <Users size={16} aria-hidden="true" />
-                  <h5>Shared Neighbors ({comparisonResult.shared_neighbors.length})</h5>
+                  <h5>Shared Neighbors ({sharedNeighborsSummary(comparisonResult)})</h5>
                 </div>
                 {comparisonResult.shared_neighbors.length > 0 ? (
                   <div className="shared-neighbors-chips">

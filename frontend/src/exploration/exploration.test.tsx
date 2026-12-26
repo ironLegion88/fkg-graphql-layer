@@ -248,6 +248,8 @@ describe('EntityComparison Component (UW-005, GQ-111, AC-107)', () => {
         description: null,
       },
     ],
+    shared_neighbors_total: 1,
+    shared_neighbors_truncated: false,
   }
 
   it('renders notice when fewer than 2 entities are pinned', () => {

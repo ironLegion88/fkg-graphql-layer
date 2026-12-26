@@ -240,6 +240,8 @@ export interface ComparisonResult {
   unique_properties_a: string[]
   unique_properties_b: string[]
   shared_neighbors: GraphEntity[]
+  shared_neighbors_total: number
+  shared_neighbors_truncated: boolean
 }
 
 export interface ExplanationResult {
