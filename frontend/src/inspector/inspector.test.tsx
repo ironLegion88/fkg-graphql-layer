@@ -391,7 +391,25 @@ describe('Semantic Inspector Components', () => {
       )
       expect(panelHtml).toMatch(/id="tab-resource"[^>]*aria-selected="true"/)
       expect(panelHtml).toMatch(/id="tab-property"[^>]*aria-selected="false"/)
+
+      const resourceHtml = renderToString(
+        <ResourceInspector metadata={propMeta} onInspectProperty={() => {}} />,
+      )
+      expect(resourceHtml).not.toContain('Property View')
     }
+
+    const propNamedIndividual: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/hasProperty',
+      semantic_kind: 'NAMED_INDIVIDUAL',
+      asserted_types: ['http://example.org/hasProperty'],
+      inferred_types: [],
+      annotations: [],
+    }
+    const individualHtml = renderToString(
+      <ResourceInspector metadata={propNamedIndividual} onInspectProperty={() => {}} />,
+    )
+    expect(individualHtml).not.toContain('Property View')
   })
 
   it('ResourceInspector blocks unsafe URLs in img src and a href', () => {
@@ -454,6 +472,7 @@ describe('Semantic Inspector Components', () => {
     const html = renderToString(<ResourceInspector metadata={sourceUrlImageMeta} />)
     expect(html).not.toContain('<img')
     expect(html).toContain('href="https://example.org/recipes/photo.jpg"')
+    expect(html).toContain('target="_blank"')
     expect(html).toContain('rel="noopener noreferrer"')
   })
 
@@ -552,6 +571,18 @@ describe('Semantic Inspector Components', () => {
         ],
       }),
     ).toBe('https://example.org/margaux.jpg')
+    for (const pred of [
+      'https://schema.org/thumbnailUrl',
+      'https://schema.org/logo',
+      'http://xmlns.com/foaf/0.1/img',
+    ]) {
+      expect(
+        findImageUri({
+          ...mockResourceMetadata,
+          annotations: [{ predicate_iri: pred, value: 'https://example.org/icon.png', language: null }],
+        }),
+      ).toBe('https://example.org/icon.png')
+    }
 
     expect(formatDatatype('http://www.w3.org/2001/XMLSchema#integer')).toBe('xsd:integer')
     expect(formatDatatype('http://www.w3.org/2001/XMLSchema#string')).toBe('xsd:string')
@@ -584,6 +615,7 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('data-testid="annotation-row"')
     expect(html).toContain('data-predicate="https://fkg-india.org/ontology/recipes#prepTimeMinutes"')
     expect(html).toContain('xsd:integer')
+    expect(html).toContain('title="http://www.w3.org/2001/XMLSchema#integer"')
     expect(html).toContain('@<!-- -->hi')
     expect(html).not.toContain('rdf:langString')
   })
