@@ -1,5 +1,5 @@
 # GENERATED FILE - do not edit by hand.
-# Snapshot of the public GraphQL schema defined in api/graphql_schema.py, exported 2026-11-28 at commit 4fb5516.
+# Snapshot of the public GraphQL schema defined in api/graphql_schema.py, exported 2026-12-27 at commit 5879460.
 # Regenerate (PowerShell, from the repo root):
 #   .venv\Scripts\python.exe -c "from api.graphql_schema import schema; print(schema.as_str())"
 # and replace everything below this header. Field names are snake_case (auto_camel_case=False).
