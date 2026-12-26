@@ -160,6 +160,64 @@ describe('resolveGlobalShortcut', () => {
     ).toEqual({ action: null, preventDefault: false })
   })
 
+  it('allows closing the palette and blocks browser save/open when both palette and a dialog are open', () => {
+    const context = { hasOtherModalOpen: true, isCommandPaletteOpen: true }
+    expect(
+      resolveGlobalShortcut({ ctrlKey: true, metaKey: false, shiftKey: false, key: 'k' }, context),
+    ).toEqual({ action: 'palette', preventDefault: true })
+    for (const key of ['s', 'o']) {
+      expect(
+        resolveGlobalShortcut({ ctrlKey: true, metaKey: false, shiftKey: false, key }, context),
+      ).toEqual({ action: null, preventDefault: true })
+    }
+    for (const key of ['z', 'y']) {
+      expect(
+        resolveGlobalShortcut({ ctrlKey: true, metaKey: false, shiftKey: false, key }, context),
+      ).toEqual({ action: null, preventDefault: false })
+    }
+  })
+
+  it('ignores Alt, unexpected Shift, and palette key repeat', () => {
+    for (const key of ['k', 's', 'o', 'z', 'y']) {
+      expect(
+        resolveGlobalShortcut({
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: false,
+          altKey: true,
+          key,
+        }),
+      ).toEqual({ action: null, preventDefault: false })
+    }
+    for (const key of ['k', 's', 'o', 'y']) {
+      expect(
+        resolveGlobalShortcut({
+          ctrlKey: true,
+          metaKey: false,
+          shiftKey: true,
+          key,
+        }),
+      ).toEqual({ action: null, preventDefault: false })
+    }
+    expect(
+      resolveGlobalShortcut({
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: true,
+        key: 's',
+      }, { hasOtherModalOpen: true, isCommandPaletteOpen: false }),
+    ).toEqual({ action: null, preventDefault: false })
+    expect(
+      resolveGlobalShortcut({
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        repeat: true,
+        key: 'k',
+      }),
+    ).toEqual({ action: null, preventDefault: false })
+  })
+
   it('keeps CommandPalette free of its own window keydown listener', () => {
     expect(commandPaletteSource).not.toContain("window.addEventListener('keydown'")
   })
