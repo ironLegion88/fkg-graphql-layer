@@ -62,7 +62,7 @@ describe('Navigation Components', () => {
       iri: 'http://example.org/wine#hasMaker',
       compact_iri: { full_iri: 'http://example.org/wine#hasMaker', prefix: 'wine', local_name: 'hasMaker' },
       label: 'has maker',
-      property_kind: 'ObjectProperty',
+      property_kind: 'OBJECT_PROPERTY',
       domains: ['http://example.org/wine#Wine'],
       ranges: ['http://example.org/wine#Winery'],
       inverse_of: 'http://example.org/wine#makesWine',
@@ -74,7 +74,7 @@ describe('Navigation Components', () => {
       iri: 'http://example.org/wine#hasFlavor',
       compact_iri: { full_iri: 'http://example.org/wine#hasFlavor', prefix: 'wine', local_name: 'hasFlavor' },
       label: 'has flavor',
-      property_kind: 'DatatypeProperty',
+      property_kind: 'DATATYPE_PROPERTY',
       domains: ['http://example.org/wine#Wine'],
       ranges: ['http://www.w3.org/2001/XMLSchema#string'],
       inverse_of: null,
@@ -153,6 +153,8 @@ describe('Navigation Components', () => {
     expect(html).toContain('has flavor')
     expect(html).toContain('Object')
     expect(html).toContain('Datatype')
+    expect(html).toContain('kind-object_property')
+    expect(html).toContain('kind-datatype_property')
     expect(html).toContain('Functional')
     expect(html).toContain('domain:')
     expect(html).toContain('range:')

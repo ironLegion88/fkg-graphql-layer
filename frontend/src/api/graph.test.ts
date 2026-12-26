@@ -112,7 +112,7 @@ describe('GraphQL Client Queries', () => {
         iri: 'http://example.org/wine#hasMaker',
         compact_iri: { full_iri: 'http://example.org/wine#hasMaker', prefix: 'wine', local_name: 'hasMaker' },
         label: 'has maker',
-        property_kind: 'ObjectProperty',
+        property_kind: 'OBJECT_PROPERTY',
         domains: ['http://example.org/wine#Wine'],
         ranges: ['http://example.org/wine#Winery'],
         inverse_of: 'http://example.org/wine#makesWine',
@@ -128,7 +128,7 @@ describe('GraphQL Client Queries', () => {
 
     const result = await listProperties(10, 0)
     expect(result).toHaveLength(1)
-    expect(result[0].property_kind).toBe('ObjectProperty')
+    expect(result[0].property_kind).toBe('OBJECT_PROPERTY')
     expect(result[0].domains).toEqual(['http://example.org/wine#Wine'])
     expect(result[0].usage_count).toBe(88)
   })
@@ -164,7 +164,7 @@ describe('GraphQL Client Queries', () => {
       iri: 'http://example.org/wine#hasSugar',
       compact_iri: { full_iri: 'http://example.org/wine#hasSugar', prefix: 'wine', local_name: 'hasSugar' },
       label: 'has sugar',
-      property_kind: 'DatatypeProperty',
+      property_kind: 'DATATYPE_PROPERTY',
       domains: ['http://example.org/wine#Wine'],
       ranges: ['http://www.w3.org/2001/XMLSchema#string'],
       inverse_of: null,
@@ -179,7 +179,7 @@ describe('GraphQL Client Queries', () => {
 
     const result = await getPropertyInfo('http://example.org/wine#hasSugar')
     expect(result).not.toBeNull()
-    expect(result?.property_kind).toBe('DatatypeProperty')
+    expect(result?.property_kind).toBe('DATATYPE_PROPERTY')
   })
 
   it('getResourceMetadata returns ResourceMetadata or null', async () => {
@@ -295,7 +295,7 @@ describe('GraphQL Client Queries', () => {
 
   it('findPath requests and returns PathResult with path entities and relations (GQ-109)', async () => {
     const mockResult: PathResult = {
-      status: 'FOUND',
+      status: 'SUCCESS',
       path: {
         entities: [
           { __typename: 'OntologyEntity', id: 'wine:Merlot', label: 'Merlot', description: null },
@@ -315,7 +315,7 @@ describe('GraphQL Client Queries', () => {
       expect.stringContaining('find_path'),
       { sourceId: 'wine:Merlot', targetId: 'wine:Bordeaux' },
     )
-    expect(result.status).toBe('FOUND')
+    expect(result.status).toBe('SUCCESS')
     expect(result.visited_nodes).toBe(5)
     expect(result.path?.entities).toHaveLength(2)
     expect(result.path?.relations).toEqual(['locatedIn'])

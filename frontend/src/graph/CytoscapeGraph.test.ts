@@ -62,10 +62,10 @@ describe('Cytoscape Graph Styling (GE-002, RC-001, RC-002)', () => {
     })
 
     it('maps properties to rectangle shape', () => {
-      const objProp = createEntity('wine:hasMaker', 'ObjectProperty', 'has maker')
+      const objProp = createEntity('wine:hasMaker', 'OBJECT_PROPERTY', 'has maker')
       expect(getNodeStyling(objProp).shape).toBe('rectangle')
 
-      const dataProp = createEntity('wine:year', 'DatatypeProperty', 'year')
+      const dataProp = createEntity('wine:year', 'DATATYPE_PROPERTY', 'year')
       expect(getNodeStyling(dataProp).shape).toBe('rectangle')
 
       const genericProp = createEntity('wine:prop', 'Property', 'prop')

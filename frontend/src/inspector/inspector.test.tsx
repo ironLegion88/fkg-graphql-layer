@@ -74,7 +74,7 @@ describe('Semantic Inspector Components', () => {
     iri: 'http://example.org/wine#hasMaker',
     compact_iri: { full_iri: 'http://example.org/wine#hasMaker', prefix: 'wine', local_name: 'hasMaker' },
     label: 'has maker',
-    property_kind: 'ObjectProperty',
+    property_kind: 'OBJECT_PROPERTY',
     domains: ['http://example.org/wine#Wine'],
     ranges: ['http://example.org/wine#Winery'],
     inverse_of: 'http://example.org/wine#producesWine',
@@ -174,7 +174,7 @@ describe('Semantic Inspector Components', () => {
   it('PropertyInspector renders property kind, domain, range, characteristics, inverse, and usage count', () => {
     const html = renderToString(<PropertyInspector propertyInfo={mockPropertyInfo} />)
     expect(html).toContain('has maker')
-    expect(html).toContain('ObjectProperty')
+    expect(html).toContain('OBJECT_PROPERTY')
     expect(html).toContain('142')
     expect(html).toContain('uses')
     expect(html).toContain('Domain')

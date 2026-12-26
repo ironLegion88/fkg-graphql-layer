@@ -181,7 +181,7 @@ PROPERTY_INFO = {
         "namespace": "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#",
     },
     "label": "has maker",
-    "property_kind": "ObjectProperty",
+    "property_kind": "OBJECT_PROPERTY",
     "domains": ["http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#Wine"],
     "ranges": ["http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#Winery"],
     "inverse_of": "http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#producesWine",

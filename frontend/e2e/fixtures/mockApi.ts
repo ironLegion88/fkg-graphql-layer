@@ -3,7 +3,7 @@ import { mockGraphQLResponse } from '../../src/testing/mockGraphQL';
 
 export { mockEntities, mockProfile } from '../../src/testing/mockGraphQL';
 
-let currentMockPathStatus = 'FOUND';
+let currentMockPathStatus = 'SUCCESS';
 export function setMockPathStatus(status: string) {
   currentMockPathStatus = status;
 }

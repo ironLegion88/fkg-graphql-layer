@@ -20,7 +20,7 @@ test.describe('Ontology Semantic Inspector Navigation (AC-104, AC-106, TC-008)',
 
     // Verify title and semantic kind
     await expect(resourceInspector.locator('.resource-title')).toContainText('Hyderabadi Dum Biryani');
-    await expect(resourceInspector.locator('.resource-kind-badge')).toContainText('NamedIndividual');
+    await expect(resourceInspector.locator('.resource-kind-badge')).toContainText('NAMED_INDIVIDUAL');
 
     // Verify asserted type marker (AC-106: non-color cues)
     const assertedType = resourceInspector.locator('[data-testid="asserted-type"]');
@@ -81,7 +81,7 @@ test.describe('Ontology Semantic Inspector Navigation (AC-104, AC-106, TC-008)',
 
     // Verify property title and kind
     await expect(propInspector.locator('.property-title')).toContainText('has ingredient');
-    await expect(propInspector.locator('.property-kind-badge')).toContainText('ObjectProperty');
+    await expect(propInspector.locator('.property-kind-badge')).toContainText('OBJECT_PROPERTY');
     await expect(propInspector.locator('.usage-counter-badge')).toContainText('2500 uses');
 
     // Verify domain & range pills

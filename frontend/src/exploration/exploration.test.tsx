@@ -58,9 +58,9 @@ describe('PathBuilder Component (UW-004, GQ-109, GQ-110, AC-108)', () => {
     expect(html).toContain('Find Path')
   })
 
-  it('renders FOUND outcome with path sequence and tree (AC-108)', () => {
+  it('renders SUCCESS outcome with path sequence and tree (AC-108)', () => {
     const foundResult: PathResult = {
-      status: 'FOUND',
+      status: 'SUCCESS',
       path: {
         entities: [
           availableEntities[0],
@@ -170,7 +170,7 @@ describe('PathBuilder Component (UW-004, GQ-109, GQ-110, AC-108)', () => {
 
   it('renders hop direction and inferred status from path steps', () => {
     const stepResult: PathResult = {
-      status: 'FOUND',
+      status: 'SUCCESS',
       path: {
         entities: [availableEntities[1], availableEntities[0], availableEntities[2]],
         relations: ['locatedIn', 'madeFromGrape'],
