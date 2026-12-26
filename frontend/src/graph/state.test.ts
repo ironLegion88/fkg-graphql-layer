@@ -1173,6 +1173,7 @@ describe('bounded graph state', () => {
         entities: { [a.id]: a },
         relationships: {},
         selected_id: a.id,
+        camera: { zoom: 1, pan: { x: 0, y: 0 } },
         pinned_nodes: [],
         layout_name: 'breadthfirst',
         direction: 'BOTH',
