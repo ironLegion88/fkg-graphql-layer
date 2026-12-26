@@ -24,8 +24,8 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (265 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 213, Playwright 32 mocked + 19 real-backend)
+├── tests/                  pytest (270 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 213, Playwright 32 mocked + 36 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -74,7 +74,7 @@ The store keeps provenance in named graphs:
 | File | Lines | Role | Key symbols and anchors |
 |---|---:|---|---|
 | `main.py` | 156 | App entry | `lifespan` :27 (loads profile, opens store, builds repositories and services); `get_graphql_context` :64; `/health` :101; `/health/readiness` :107 |
-| `api/graphql_schema.py` | 1161 | All GraphQL types, mappers and the 21 resolvers | Types :68-501; `GraphPathStep` :219; `GraphPath` :232; `AnnotationType` :308 (nullable `datatype`); `_to_api_annotation` :335; `_to_api_entity` :513 (always emits `OntologyEntity` with `kind`); `TraversalInput` :192; `SearchInput` :574; role helpers `_graph_service` :597, `_ontology_service` :604; `_graphql_error_boundary` :664; `class Query` :680; `FKGSchema` :1108; `schema = …` :1128 with `auto_camel_case=False` |
+| `api/graphql_schema.py` | 1161 | All GraphQL types, mappers and the 21 resolvers | Types :68-501; `GraphPathStep` :219; `GraphPath` :232; `AnnotationType` :308 (nullable `datatype`); `_to_api_annotation` :335; `_to_api_entity` :513 (always emits `OntologyEntity` with `kind`); `TraversalInput` :192; `SearchInput` :566; role helpers `_graph_service` :597, `_ontology_service` :604; `_graphql_error_boundary` :664; `class Query` :680; `FKGSchema` :1108; `schema = …` :1128 with `auto_camel_case=False` |
 | `api/security.py` | 124 | Strawberry extension | `on_operation` :29 (deadline + default role), `on_validate` :38 (depth/field counting, per-branch fragment cycle/DAG guard), `on_execute` :119 (timeout) |
 | `services/graph_service.py` | 268 | Facade used by resolvers | `GraphServiceLimits` :38; `search` :95; `get_expansion_preview` :134; `expand_graph` :169; `expand` :185; `find_path` :196; `compare_entities` :209; `_normalize_traversal` :236 |
 | `services/ontology_service.py` | 361 | Schema-browsing service with validation, per-build caches, and normalized `build_id` | `OntologyService` :51; `get_resource_metadata` :75 (normalizes `"unknown"`/empty `build_id` to `None`); `get_class_info` :94; `get_property_info` :105; `get_class_instances` :116; `list_classes` :135; `list_properties` :157; `get_overview` :179 |
@@ -88,7 +88,7 @@ The store keeps provenance in named graphs:
 | `domain/traversal.py` | 121 | Pagination and opaque cursors | `InvalidCursorValue` :20; `paginate_relationships` :24; `encode_cursor` :80; `decode_cursor_offset` :91 |
 | `domain/ontology_profile.py` | 156 | Pydantic schema of the runtime profile | `LimitsConfig` :97; `OntologyPackage` :119; `load_ontology_profile` :144 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
 | `adapters/oxigraph/repository.py` | 1086 | Entity, search, expansion, path, comparison | `OxigraphSettings` :66; `OxigraphGraphRepository` :96; `_search_entities` :313; `_search` :339; `_get_expansion_preview` :405; `_get_relationships` :562; `_expand_graph` :614; `_find_shortest_path` :735; `_build_graph_path` :880; `_compare_entities` :935; `_kind_for` :1005; `_label_for` :1037 (delegates to shared `_select_preferred_label` :1068) |
-| `adapters/oxigraph/semantic_repository.py` | 632 | Resource/class/property metadata, lists, overview edges; derives `semantic_kind` (one kind for multi-kind resources; all asserted types kept), splits asserted vs inferred types by named graph preserving overlap, extracts profile labels/descriptions, typed literal annotations, and outgoing `source_graphs` | `_semantic_kind_for` :106; `_normalize_literal_value` :135; `_get_resource_metadata` :284; `_get_class_info` :457; `_get_property_info` :500; `_list_classes` :544; `_list_properties` :560; `_get_class_instances` :577; `_get_inter_class_edges` :600 |
+| `adapters/oxigraph/semantic_repository.py` | 649 | Resource/class/property metadata, lists, overview edges; derives `semantic_kind` (one kind for multi-kind resources; all asserted types kept), splits asserted vs inferred types by named graph preserving overlap, extracts profile labels/descriptions, typed literal annotations, and outgoing `source_graphs` | `_semantic_kind_for` :107; `_normalize_literal_value` :136; `_get_resource_metadata` :296; `_get_class_info` :469; `_get_property_info` :517; `_list_classes` :561; `_list_properties` :577; `_get_class_instances` :594; `_get_inter_class_edges` :617 |
 | `core/telemetry.py` | 77 | Request logging | `TelemetryMiddleware` :21 |
 
 ### GraphQL queries → code
@@ -260,7 +260,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (265 in total), so parametrised cases count separately.
+Counts are collected test items (270 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -300,7 +300,7 @@ Counts are collected test items (265 in total), so parametrised cases count sepa
 | `test_argument_validation.py` | 18 | Limit, offset, list-length and query-length validation |
 | `test_ontology_service.py` | 3 | Sorted class lists and SPARQL aggregate counts |
 | `test_ontology_service_cache.py` | 4 | Build-keyed overview/list caching and interrupted fills |
-| `test_semantic_metadata.py` | 31 | Semantic kinds, Wine asserted/inferred type split, overlap preservation, literal normalization, `recipe_sample.ttl` TBox parity and GraphQL `datatype`, and `build_id` normalization |
+| `test_semantic_metadata.py` | 36 | Semantic kinds, Wine asserted/inferred type split, overlap preservation, literal normalization and bounds, undeclared vocab guard, `recipe_sample.ttl` TBox parity and GraphQL `datatype`/`descriptions`, duplicate literal dedup, labels/imports-only types, deadline/usage probe, and `build_id` normalization |
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node, inconsistent, and invented recipe-shaped (`recipe_sample.ttl`) cases.
 
