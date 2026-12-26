@@ -10,6 +10,7 @@ import {
   collapseNodeExpansion,
   emptyGraph,
   entityFilterCursorKey,
+  executeExpansionTargets,
   getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
@@ -1020,6 +1021,78 @@ describe('bounded graph state', () => {
 
       const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
       expect(redone.nextCursorByFilter[key]).toBe('cursor-2')
+    })
+
+    it('stops multi-bucket expansion before fetching another bucket once node or edge limits are reached', async () => {
+      const hub = entity('Hub')
+      const n1 = entity('N1')
+      const n2 = entity('N2')
+      const n3 = entity('N3')
+      const initialGraph = {
+        entities: { [hub.id]: hub },
+        relationships: {},
+      }
+      const targets = [
+        { filter: { direction: 'OUTGOING' as const, relations: ['r1'] }, cursor: null },
+        { filter: { direction: 'INCOMING' as const, relations: ['r2'] }, cursor: null },
+      ]
+
+      const fetchedNodeLimits: number[] = []
+      await executeExpansionTargets({
+        initialGraph,
+        targets,
+        limits: { maxNodes: 3, maxEdges: 10 },
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          fetchedNodeLimits.push(fetchedNodeLimits.length)
+          if (target.filter.direction === 'OUTGOING') {
+            return {
+              center: hub,
+              nodes: [n1, n2],
+              relationships: [relationship(hub, n1, 'r1'), relationship(hub, n2, 'r1')],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [n3],
+            relationships: [relationship(n3, hub, 'r2')],
+            page_info: { truncated: false, next_cursor: null },
+          }
+        },
+        onExpansion: () => {},
+      })
+      expect(fetchedNodeLimits).toHaveLength(1)
+
+      const fetchedEdgeLimits: number[] = []
+      await executeExpansionTargets({
+        initialGraph: {
+          entities: { [hub.id]: hub, [n1.id]: n1, [n2.id]: n2 },
+          relationships: {},
+        },
+        targets,
+        limits: { maxNodes: 10, maxEdges: 1 },
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          fetchedEdgeLimits.push(fetchedEdgeLimits.length)
+          if (target.filter.direction === 'OUTGOING') {
+            return {
+              center: hub,
+              nodes: [],
+              relationships: [relationship(hub, n1, 'r1')],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [],
+            relationships: [relationship(n2, hub, 'r2')],
+            page_info: { truncated: false, next_cursor: null },
+          }
+        },
+        onExpansion: () => {},
+      })
+      expect(fetchedEdgeLimits).toHaveLength(1)
     })
 
     it('keeps one undo record and restores cursors across partial failure in a multi-bucket confirmation', () => {

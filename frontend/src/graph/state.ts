@@ -106,6 +106,42 @@ export interface PendingExpansionTarget {
   cursor: string
 }
 
+export interface ExpansionTarget {
+  filter: ExpansionFilterOptions
+  cursor: string | null
+}
+
+export interface ExecuteExpansionTargetsOptions {
+  initialGraph: ExplorerGraph
+  targets: ReadonlyArray<ExpansionTarget>
+  limits?: VisibleGraphLimits
+  fetchExpansion: (target: ExpansionTarget) => Promise<GraphExpansion>
+  isActive: () => boolean
+  onExpansion: (expansion: GraphExpansion, target: ExpansionTarget, index: number) => void
+}
+
+export async function executeExpansionTargets(
+  options: ExecuteExpansionTargetsOptions,
+): Promise<void> {
+  const limits = options.limits ?? DEFAULT_VISIBLE_LIMITS
+  let currentGraph = options.initialGraph
+
+  for (let index = 0; index < options.targets.length; index++) {
+    if (!options.isActive()) break
+    if (
+      Object.keys(currentGraph.entities).length >= limits.maxNodes ||
+      Object.keys(currentGraph.relationships).length >= limits.maxEdges
+    ) {
+      break
+    }
+    const target = options.targets[index]
+    const expansion = await options.fetchExpansion(target)
+    if (!options.isActive()) break
+    currentGraph = mergeExpansion(currentGraph, expansion, limits).graph
+    options.onExpansion(expansion, target, index)
+  }
+}
+
 export interface PreviewExpansionPlan {
   mode: 'all' | 'subset'
   buckets: ExpansionFilterOptions[]

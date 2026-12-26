@@ -70,6 +70,7 @@ import {
   canonicalExpansionFilterKey,
   DEFAULT_VISIBLE_LIMITS,
   entityFilterCursorKey,
+  executeExpansionTargets,
   getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
@@ -592,36 +593,34 @@ function App() {
     dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
 
     try {
-      for (let index = 0; index < targets.length; index++) {
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        const currentGraph = workspaceRef.current.graph
-        if (
-          Object.keys(currentGraph.entities).length >= DEFAULT_VISIBLE_LIMITS.maxNodes ||
-          Object.keys(currentGraph.relationships).length >= DEFAULT_VISIBLE_LIMITS.maxEdges
-        ) {
-          break
-        }
-        const { filter, cursor } = targets[index]
-        const expansion = await expandGraph(
-          {
-            id: entityId,
-            cursor,
-            direction: filter.direction ?? 'BOTH',
-            relations: filter.relations && filter.relations.length > 0 ? [...filter.relations] : undefined,
-            includeInferred: filter.includeInferred ?? true,
-          },
-          controller.signal,
-        )
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        dispatch({
-          type: 'APPLY_EXPANSION',
-          expansion,
-          requestId: reqId,
-          filterOptions: filter,
-          preserveNotice: index > 0,
-          confirmedFilters: index === 0 ? confirmedFilters : undefined,
-        })
-      }
+      await executeExpansionTargets({
+        initialGraph: workspaceRef.current.graph,
+        targets,
+        limits: DEFAULT_VISIBLE_LIMITS,
+        isActive: () => !controller.signal.aborted && reqId === expansionSeqRef.current,
+        fetchExpansion: ({ filter, cursor }) =>
+          expandGraph(
+            {
+              id: entityId,
+              cursor,
+              direction: filter.direction ?? 'BOTH',
+              relations:
+                filter.relations && filter.relations.length > 0 ? [...filter.relations] : undefined,
+              includeInferred: filter.includeInferred ?? true,
+            },
+            controller.signal,
+          ),
+        onExpansion: (expansion, { filter }, index) => {
+          dispatch({
+            type: 'APPLY_EXPANSION',
+            expansion,
+            requestId: reqId,
+            filterOptions: filter,
+            preserveNotice: index > 0,
+            confirmedFilters: index === 0 ? confirmedFilters : undefined,
+          })
+        },
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
