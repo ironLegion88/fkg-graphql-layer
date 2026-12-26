@@ -5,8 +5,10 @@ from __future__ import annotations
 import gc
 import json
 import shutil
+import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, RdfFormat, Store
@@ -517,6 +519,9 @@ def test_normalize_literal_value_enforces_xsd_bounds_and_exact_decimal() -> None
     for lexical, datatype_iri, expected in in_range_cases:
         assert _normalize_literal_value(lexical, datatype_iri) == expected
 
+    assert _normalize_literal_value("1", f"{XSD}boolean") is True
+    assert _normalize_literal_value("0", f"{XSD}boolean") is False
+
 
 async def test_graphql_resource_metadata_exposes_annotation_datatype(
     recipe_repos: tuple[OxigraphGraphRepository, OxigraphSemanticRepository, OntologyService, str],
@@ -551,6 +556,12 @@ async def test_graphql_resource_metadata_exposes_annotation_datatype(
     bowl = bowl_res.data["get_resource_metadata"]
     assert bowl["semantic_kind"] == "NAMED_INDIVIDUAL"
     assert bowl["build_id"] == build_id
+    assert bowl["descriptions"] == [
+        {
+            "value": "Test Regional; Breakfast; Vegetarian; 35 min; Serves 4; Easy",
+            "language": "en",
+        }
+    ]
     anns = {a["predicate_iri"]: a for a in bowl["annotations"]}
     assert anns[f"{FKG}prepTimeMinutes"] == {
         "predicate_iri": f"{FKG}prepTimeMinutes",
@@ -611,6 +622,13 @@ async def test_preferred_label_and_unknown_build_id_normalization(tmp_path: Path
     assert meta_empty is not None
     assert meta_empty.build_id is None
 
+    service_none = OntologyService(repo, profile, build_id=None)
+    meta_none = await service_none.get_resource_metadata(f"{EX}Multi")
+    assert meta_none is not None
+    assert meta_none.build_id is None
+
+    assert await service_none.get_resource_metadata(f"{EX}DoesNotExist") is None
+
 
 async def test_graphql_fallback_ontology_service_passes_active_build_id(tmp_path: Path) -> None:
     store = Store()
@@ -641,3 +659,96 @@ async def test_graphql_fallback_ontology_service_passes_active_build_id(tmp_path
     assert result.errors is None
     assert result.data is not None
     assert result.data["get_resource_metadata"]["build_id"] == "ctx-build-123"
+
+
+async def test_duplicate_literal_across_named_graphs_is_deduplicated(tmp_path: Path) -> None:
+    store = Store()
+    node = NamedNode(f"{EX}DupLit")
+    lbl = Literal("Shared", language="en")
+    note = Literal("42", datatype=NamedNode(f"{XSD}integer"))
+    for graph in (ASSERTED_GRAPH, INFERRED_GRAPH, LABELS_GRAPH):
+        store.add(Quad(node, NamedNode(f"{RDFS}label"), lbl, graph))
+        store.add(Quad(node, NamedNode(f"{EX}score"), note, graph))
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    settings = OxigraphSettings(tmp_path, ("en", "ANY"))
+    repo = OxigraphSemanticRepository(profile, settings, store)
+
+    meta = await repo.get_resource_metadata(f"{EX}DupLit")
+    assert meta is not None
+    assert len(meta.labels) == 1
+    assert meta.labels[0].value == "Shared"
+    assert len(meta.annotations) == 1
+    assert meta.annotations[0].predicate_iri == f"{EX}score"
+    assert meta.source_graphs == (
+        ASSERTED_GRAPH.value,
+        INFERRED_GRAPH.value,
+        LABELS_GRAPH.value,
+    )
+
+
+async def test_types_only_in_labels_or_imports_graph_are_asserted(tmp_path: Path) -> None:
+    store = Store()
+    rdf_type = NamedNode(f"{RDF}type")
+    imports_graph = NamedNode("urn:fkg:graph:imports:abc123")
+    lbl_only = NamedNode(f"{EX}LblOnly")
+    imp_only = NamedNode(f"{EX}ImpOnly")
+    kind_a = NamedNode(f"{EX}KindA")
+    kind_b = NamedNode(f"{EX}KindB")
+    store.add(Quad(lbl_only, rdf_type, kind_a, LABELS_GRAPH))
+    store.add(Quad(imp_only, rdf_type, kind_b, imports_graph))
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    settings = OxigraphSettings(tmp_path, ("en", "ANY"))
+    repo = OxigraphSemanticRepository(profile, settings, store)
+
+    lbl_meta = await repo.get_resource_metadata(lbl_only.value)
+    assert lbl_meta is not None
+    assert lbl_meta.asserted_types == (kind_a.value,)
+    assert lbl_meta.inferred_types == ()
+
+    imp_meta = await repo.get_resource_metadata(imp_only.value)
+    assert imp_meta is not None
+    assert imp_meta.asserted_types == (kind_b.value,)
+    assert imp_meta.inferred_types == ()
+
+
+def test_resource_metadata_honors_expired_deadline_and_stops_usage_probe(tmp_path: Path) -> None:
+    store = Store()
+    rdf_type = NamedNode(f"{RDF}type")
+    hub_cls = NamedNode(f"{EX}HubClass")
+    store.add(Quad(hub_cls, NamedNode(f"{RDFS}label"), Literal("Hub"), ASSERTED_GRAPH))
+    for idx in range(50):
+        store.add(Quad(NamedNode(f"{EX}inst_{idx}"), rdf_type, hub_cls, ASSERTED_GRAPH))
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    settings = OxigraphSettings(tmp_path, ("en", "ANY"))
+
+    class SpyStore:
+        def __init__(self, inner: Store) -> None:
+            self._inner = inner
+            self.usage_probe_yielded = 0
+
+        def quads_for_pattern(
+            self,
+            subject: Any,
+            predicate: Any,
+            obj: Any,
+            graph: Any,
+        ) -> Iterator[Quad]:
+            is_usage_probe = subject is None and predicate == rdf_type and obj == hub_cls
+            for quad in self._inner.quads_for_pattern(subject, predicate, obj, graph):
+                if is_usage_probe:
+                    self.usage_probe_yielded += 1
+                yield quad
+
+    spy = SpyStore(store)
+    repo = OxigraphSemanticRepository(profile, settings, spy)  # type: ignore[arg-type]
+
+    with pytest.raises(TimeoutError):
+        repo._get_resource_metadata(hub_cls.value, deadline=time.monotonic() - 1.0)
+
+    meta = repo._get_resource_metadata(hub_cls.value)
+    assert meta is not None
+    assert meta.semantic_kind == "OWL_CLASS"
+    assert spy.usage_probe_yielded == 1
