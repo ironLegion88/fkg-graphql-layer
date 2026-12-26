@@ -134,10 +134,10 @@ class OxigraphGraphRepository:
             return []
         return await self._run_store_call(self._search_entities, query, limit)
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
         if options.limit <= 0:
             return SearchResult(entities=(), total_matches=0)
-        return await self._run_store_call(self._search, options)
+        return await self._run_store_call(self._search, options, deadline)
 
     async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
         relationships = await self.get_relationships(entity_id)
@@ -221,35 +221,98 @@ self, entity_id: str) -> GraphEntity | None:
             description=self._description_for(entity_node),
         )
 
-    def _search_entities(self, query: str, limit: int) -> list[GraphEntity]:
-        searchable_types = []
-        for term in self._profile.search.searchable_classes:
-            iri = self._resolve_iri(term)
-            searchable_types.append(f"<{iri}>")
+    def _exact_search_iri(self, query: str) -> str | None:
+        trimmed = query.strip()
+        if not trimmed or any(ch.isspace() for ch in trimmed):
+            return None
+        if trimmed.startswith(("http://", "https://")):
+            return trimmed
+        if ":" in trimmed:
+            prefix, local = trimmed.split(":", 1)
+            if prefix in self._profile.prefixes.prefixes and local:
+                return self._profile.prefixes.prefixes[prefix] + local
+        return None
 
-        if not searchable_types:
-            return []
+    def _search_label_predicates(self) -> list[str]:
+        configured = self._profile.labels.label_predicates or ("rdfs:label",)
+        terms = dict.fromkeys(
+            (*configured, *self._profile.labels.alternate_label_predicates)
+        )
+        return [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in terms
+        ]
+
+    def _build_search_query(
+        self,
+        query: str,
+        searchable_types: list[str],
+        *,
+        desc_filter: str = "",
+        limit: int | None = None,
+    ) -> tuple[str, dict[Variable, Literal | NamedNode]] | None:
+        trimmed = query.strip()
+        if not trimmed:
+            return None
 
         type_values = " ".join(searchable_types)
+        limit_clause = f"\n            LIMIT {int(limit)}" if limit is not None else ""
+        exact_iri = self._exact_search_iri(trimmed)
+        if exact_iri is not None:
+            try:
+                exact_node = NamedNode(exact_iri)
+            except ValueError:
+                return None
+            sparql = f"""
+            SELECT DISTINCT ?entity ?exactIri
+            WHERE {{
+              VALUES ?entityType {{ {type_values} }}
+              ?entity a ?entityType .
+              {desc_filter}
+              FILTER(?entity = ?exactIri)
+            }}
+            ORDER BY LCASE(STR(?entity)) STR(?entity){limit_clause}
+            """
+            return sparql, {Variable("exactIri"): exact_node}
+
+        label_values = " ".join(self._search_label_predicates())
         sparql = f"""
             SELECT DISTINCT ?entity ?needle
             WHERE {{
               VALUES ?entityType {{ {type_values} }}
               ?entity a ?entityType .
-              OPTIONAL {{ ?entity <{RDFS_LABEL.value}> ?label . }}
+              {desc_filter}
+              OPTIONAL {{
+                VALUES ?labelPredicate {{ {label_values} }}
+                ?entity ?labelPredicate ?label .
+              }}
               FILTER(
-                CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) ||
-                (BOUND(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
+                CONTAINS(LCASE(REPLACE(STR(?entity), "^.*[#/]", "")), LCASE(STR(?needle))) ||
+                (BOUND(?label) && isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
               )
             }}
-            ORDER BY LCASE(STR(?entity))
-            LIMIT {int(limit)}
+            ORDER BY LCASE(STR(?entity)) STR(?entity){limit_clause}
         """
+        return sparql, {Variable("needle"): Literal(trimmed)}
+
+    def _search_entities(self, query: str, limit: int) -> list[GraphEntity]:
+        searchable_types = [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in dict.fromkeys(self._profile.search.searchable_classes)
+        ]
+        if not searchable_types:
+            return []
+
+        built = self._build_search_query(query, searchable_types, limit=limit)
+        if built is None:
+            return []
+        sparql, substitutions = built
+
         results: list[GraphEntity] = []
         for solution in self._store.query(
             sparql,
             use_default_graph_as_union=True,
-            substitutions={Variable("needle"): Literal(query)},
+            substitutions=substitutions,
         ):
             entity_node = solution["entity"]
             if isinstance(entity_node, NamedNode):
@@ -258,64 +321,70 @@ self, entity_id: str) -> GraphEntity | None:
                     results.append(entity)
         return results
 
-    def _search(self, options: SearchOptions) -> SearchResult:
-        searchable_types = []
+    def _search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
+        searchable_terms: list[str] = []
         if options.kinds:
             for kind in options.kinds:
-                # Assuming kind matches the category name (e.g. "Wine")
-                # Need to match case insensitively since kind could be capitalized differently
                 for cat_name, cat_config in self._profile.categories.items():
                     if cat_name.lower() == kind.lower():
-                        for class_term in cat_config.class_iris:
-                            iri = self._resolve_iri(class_term)
-                            searchable_types.append(f"<{iri}>")
+                        searchable_terms.extend(cat_config.class_iris)
         else:
-            for term in self._profile.search.searchable_classes:
-                iri = self._resolve_iri(term)
-                searchable_types.append(f"<{iri}>")
+            searchable_terms.extend(self._profile.search.searchable_classes)
 
+        searchable_types = [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in dict.fromkeys(searchable_terms)
+        ]
         if not searchable_types:
             return SearchResult(entities=(), total_matches=0)
 
-        type_values = " ".join(searchable_types)
-        
         desc_filter = ""
         if options.require_description:
-            desc_predicates = self._profile.labels.description_predicates or ["http://www.w3.org/2000/01/rdf-schema#comment"]
-            desc_iris = " ".join(f"<{self._resolve_iri(p)}>" for p in desc_predicates)
+            desc_predicates = self._profile.labels.description_predicates or (
+                "http://www.w3.org/2000/01/rdf-schema#comment",
+            )
+            desc_iris = " ".join(
+                f"<{_parse_named_node(self._resolve_iri(p)).value}>"
+                for p in dict.fromkeys(desc_predicates)
+            )
             desc_filter = f"""
               VALUES ?descPredicate {{ {desc_iris} }}
               ?entity ?descPredicate ?desc .
             """
 
-        sparql = f"""
-            SELECT DISTINCT ?entity ?needle
-            WHERE {{
-              VALUES ?entityType {{ {type_values} }}
-              ?entity a ?entityType .
-              {desc_filter}
-              OPTIONAL {{ ?entity <{RDFS_LABEL.value}> ?label . }}
-              FILTER(
-                CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) ||
-                (BOUND(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
-              )
-            }}
-            ORDER BY LCASE(STR(?entity))
-        """
-        all_results = []
+        built = self._build_search_query(
+            options.query,
+            searchable_types,
+            desc_filter=desc_filter,
+        )
+        if built is None:
+            return SearchResult(entities=(), total_matches=0)
+        sparql, substitutions = built
+
+        # total_matches counts distinct matching IRIs before page hydration;
+        # the page still filters Unknown entities, so totals can differ slightly
+        # if a searchable class falls outside the configured categories.
+        matched_iris: list[str] = []
         for solution in self._store.query(
             sparql,
             use_default_graph_as_union=True,
-            substitutions={Variable("needle"): Literal(options.query)},
+            substitutions=substitutions,
         ):
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
             entity_node = solution["entity"]
             if isinstance(entity_node, NamedNode):
-                entity = self._get_entity(entity_node.value)
-                if entity is not None and entity.kind != UNKNOWN_KIND:
-                    all_results.append(entity)
-                    
-        total_matches = len(all_results)
-        page = all_results[options.offset : options.offset + options.limit]
+                matched_iris.append(entity_node.value)
+
+        total_matches = len(matched_iris)
+        page_iris = matched_iris[options.offset : options.offset + options.limit]
+        page: list[GraphEntity] = []
+        for entity_iri in page_iris:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
+            entity = self._get_entity(entity_iri)
+            if entity is not None and entity.kind != UNKNOWN_KIND:
+                page.append(entity)
         return SearchResult(entities=tuple(page), total_matches=total_matches)
 
     def _get_expansion_preview(
