@@ -24,6 +24,23 @@ export interface SearchPanelProps {
 
 const PAGE_SIZE = 25
 
+export function matchesNamespaceFilter(
+  entityId: string,
+  selectedNamespace: string,
+  prefixes: ReadonlyArray<{ prefix: string; iri: string }>,
+): boolean {
+  if (selectedNamespace === 'ALL') return true
+  if (selectedNamespace.endsWith(':')) {
+    const prefix = selectedNamespace.slice(0, -1)
+    const entry = prefixes.find((p) => p.prefix === prefix)
+    return entityId.startsWith(entry ? entry.iri : selectedNamespace)
+  }
+  if (selectedNamespace.includes(':')) {
+    return entityId.startsWith(selectedNamespace)
+  }
+  return entityId.toLowerCase().includes(selectedNamespace.toLowerCase())
+}
+
 export const SearchPanel: React.FC<SearchPanelProps> = ({
   onSelectEntity,
   profile,
@@ -47,7 +64,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
   ]
 
   // Prefixes from profile for namespace filtering
-  const prefixes = profile?.prefixes ?? []
+  const prefixes = React.useMemo(() => profile?.prefixes ?? [], [profile?.prefixes])
 
   const isQueryActive = deferredSearch.length >= 2
 
@@ -83,13 +100,8 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
   const displayedEntities = React.useMemo(() => {
     const entities = searchResult?.entities ?? []
     if (selectedNamespace === 'ALL') return entities
-    return entities.filter((e) => {
-      if (selectedNamespace.includes(':')) {
-        return e.id.startsWith(selectedNamespace)
-      }
-      return e.id.toLowerCase().includes(selectedNamespace.toLowerCase())
-    })
-  }, [searchResult?.entities, selectedNamespace])
+    return entities.filter((e) => matchesNamespaceFilter(e.id, selectedNamespace, prefixes))
+  }, [searchResult?.entities, selectedNamespace, prefixes])
 
   const handleKindToggle = (kind: string) => {
     setPage(0)

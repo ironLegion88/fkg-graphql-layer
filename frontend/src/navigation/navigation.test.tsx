@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ClassTree } from './ClassTree'
 import { PropertyBrowser } from './PropertyBrowser'
-import { SearchPanel } from './SearchPanel'
+import { SearchPanel, matchesNamespaceFilter } from './SearchPanel'
 import { CommandPalette } from './CommandPalette'
 import { SemanticLegend } from './SemanticLegend'
 import { LanguageSelector } from './LanguageSelector'
@@ -103,6 +103,21 @@ describe('Navigation Components', () => {
     reasoning_profile: 'hermit',
     build_id: 'bld_123',
   }
+
+  it('matchesNamespaceFilter expands prefix IRIs from the active profile', () => {
+    const prefixes = [
+      { prefix: 'vin', iri: 'http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#' },
+      { prefix: 'food', iri: 'http://www.w3.org/TR/2003/PR-owl-guide-20031209/food#' },
+    ]
+    const wineIri = 'http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#BancroftChardonnay'
+    const foodIri = 'http://www.w3.org/TR/2003/PR-owl-guide-20031209/food#Cheese'
+
+    expect(matchesNamespaceFilter(wineIri, 'ALL', prefixes)).toBe(true)
+    expect(matchesNamespaceFilter(wineIri, 'vin:', prefixes)).toBe(true)
+    expect(matchesNamespaceFilter(foodIri, 'vin:', prefixes)).toBe(false)
+    expect(matchesNamespaceFilter(wineIri, 'unknown:', prefixes)).toBe(false)
+    expect(matchesNamespaceFilter(wineIri, 'http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#', prefixes)).toBe(true)
+  })
 
   it('ClassTree renders class hierarchy with labels, badges, and filters', () => {
     const queryClient = createTestQueryClient()
