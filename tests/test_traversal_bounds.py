@@ -2,26 +2,44 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 
+from api.graphql_schema import schema
 from domain.models import (
     GraphEntity,
     GraphExpansion,
     GraphRelationship,
+    PathOptions,
+    PathStatus,
     TraversalDirection,
     TraversalOptions,
 )
 from domain.traversal import paginate_relationships
+from services.graph_service import GraphService
 from tests.real_store import (
     COMP_A_IRI,
     COMP_B_IRI,
+    COUNTED_CLASS_IRI,
     HUB_IRI,
+    NODE_A_IRI,
+    NODE_Z_IRI,
     TAIL_HUB_IRI,
+    load_wine_profile,
     real_graph_repository,
+    real_semantic_repository,
     real_store_root,
 )
 
-__all__ = ["real_graph_repository", "real_store_root"]
+__all__ = ["real_graph_repository", "real_semantic_repository", "real_store_root"]
+
+
+def _error_code(result) -> str | None:
+    if not result.errors:
+        return None
+    extensions = result.errors[0].extensions or {}
+    code = extensions.get("code")
+    return str(code) if code is not None else None
 
 
 def _reference_expand_pages(
@@ -147,3 +165,156 @@ async def test_expand_graph_skips_trailing_unhydratable_neighbors(
 
     assert pages[-1].page_info.truncated is False
     assert pages[-1].page_info.next_cursor is None
+
+
+async def test_find_shortest_path_enforces_visited_node_limit(
+    real_graph_repository,
+) -> None:
+    result = await real_graph_repository.find_shortest_path(
+        NODE_A_IRI,
+        NODE_Z_IRI,
+        PathOptions(visited_node_limit=5),
+    )
+
+    assert result.status is PathStatus.BUDGET_EXHAUSTED
+    assert result.visited_nodes <= 5
+
+
+async def test_find_shortest_path_honors_expired_deadline(
+    real_graph_repository,
+) -> None:
+    result = await real_graph_repository.find_shortest_path(
+        NODE_A_IRI,
+        NODE_Z_IRI,
+        PathOptions(),
+        deadline=time.monotonic() - 1.0,
+    )
+
+    assert result.status is PathStatus.TIMEOUT
+
+
+async def test_graphql_find_path_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredPath($source: ID!, $target: ID!) {
+          find_path(source_id: $source, target_id: $target) {
+            status
+            visited_nodes
+          }
+        }
+        """,
+        variable_values={"source": NODE_A_IRI, "target": NODE_Z_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert result.errors is None
+    assert result.data is not None
+    assert result.data["find_path"]["status"] == "TIMEOUT"
+
+
+async def test_graphql_compare_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredCompare($a: ID!, $b: ID!) {
+          compare(id_a: $a, id_b: $b) {
+            shared_neighbors { id }
+          }
+        }
+        """,
+        variable_values={"a": COMP_A_IRI, "b": COMP_B_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_legacy_expand_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredExpand($id: ID!, $relation: String!) {
+          expand(id: $id, relation: $relation) {
+            id
+          }
+        }
+        """,
+        variable_values={"id": HUB_IRI, "relation": "adjacentRegion"},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_get_class_instances_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredClassInstances($classIri: String!) {
+          get_class_instances(class_iri: $classIri, limit: 10) {
+            id
+          }
+        }
+        """,
+        variable_values={"classIri": COUNTED_CLASS_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_list_classes_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredListClasses {
+          list_classes(limit: 10, offset: 0) {
+            iri
+          }
+        }
+        """,
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
