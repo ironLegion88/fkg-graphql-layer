@@ -34,11 +34,13 @@ Install the backend and build the default store:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]" ruff
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]" ruff -c constraints.txt
 .\.venv\Scripts\python.exe -m ingestion.build_store `
   --manifest config\rdf-sources.yaml `
   --output .data\oxigraph
 ```
+
+`constraints.txt` pins every runtime and development dependency to the version CI installs. To refresh it, install into a new virtual environment without `-c`, run `python -m pip freeze --exclude-editable`, and replace the pins below the header with the output. A freeze on Windows omits `uvloop`, so keep its line. Then check that each pin has a wheel for Linux on Python 3.11 and the newest version CI tests (`owlready2` is built from source), and regenerate `docs/schema.graphql` if the schema snapshot test fails under a new Strawberry version.
 
 The build is content-addressed: it writes `.data\oxigraph\builds\<build-id>\` and points `.data\oxigraph\current.json` at it. Building always makes the new build the active one.
 

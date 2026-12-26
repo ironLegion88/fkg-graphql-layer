@@ -28,6 +28,7 @@ graphql_layer/
 ├── frontend/               React 19 + TypeScript + Vite explorer (vitest 189, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
+├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
 ├── vendor/food.rdf         Vendored W3C food ontology imported by wine.rdf
 ├── wine.rdf, wine-labels.ttl, pizza.owl     Source ontologies
 ├── wine.yaml, wine-with-labels.yaml, GRAPHDB_SETUP.md   Legacy GraphDB endpoint setup
