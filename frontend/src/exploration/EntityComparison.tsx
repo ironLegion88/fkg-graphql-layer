@@ -20,6 +20,7 @@ import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildComparisonTree } from '../views/treeBuilders'
 import './EntityComparison.css'
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function sharedNeighborsSummary(
   result: Pick<
     ComparisonResult,
