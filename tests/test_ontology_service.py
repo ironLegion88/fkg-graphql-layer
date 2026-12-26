@@ -120,10 +120,15 @@ async def test_get_overview_caches_class_listing_per_build(
     original_list_classes = OxigraphSemanticRepository._list_classes
     calls = 0
 
-    def counting_list_classes(self: OxigraphSemanticRepository, limit: int, offset: int):
+    def counting_list_classes(
+        self: OxigraphSemanticRepository,
+        limit: int,
+        offset: int,
+        deadline: float | None = None,
+    ):
         nonlocal calls
         calls += 1
-        return original_list_classes(self, limit, offset)
+        return original_list_classes(self, limit, offset, deadline=deadline)
 
     monkeypatch.setattr(
         OxigraphSemanticRepository,

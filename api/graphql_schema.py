@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import os
-import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import Enum
@@ -41,7 +40,7 @@ from domain.models import (
 from domain.models import (
     SearchResult as DomainSearchResult,
 )
-from domain.ontology_profile import LimitsConfig
+from domain.ontology_profile import load_ontology_profile
 from domain.ports import SemanticRepository
 from domain.semantic_models import (
     Annotation,
@@ -57,7 +56,7 @@ from services.exceptions import (
     GraphServiceError,
 )
 from services.graph_service import GraphService
-from services.validation import validate_page
+from services.ontology_service import OntologyService
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +66,7 @@ class GraphQLContext(TypedDict):
 
     graph_service: GraphService
     semantic_repository: SemanticRepository
+    ontology_service: NotRequired[OntologyService]
     deadline: NotRequired[float]
     role: NotRequired[str]
     active_build_id: NotRequired[str | None]
@@ -610,11 +610,23 @@ def _graph_service(info: Info[GraphQLContext, None]) -> GraphService:
     return ctx["graph_service"]
 
 
-def _semantic_repository(info: Info[GraphQLContext, None]) -> SemanticRepository:
+def _ontology_service(info: Info[GraphQLContext, None]) -> OntologyService:
     ctx = info.context
     if ctx.get("role") not in ("operator", "anonymous"):
         raise GraphQLError("Unauthorized access", extensions={"code": GraphQLErrorCode.FORBIDDEN.value})
-    return ctx["semantic_repository"]
+    if "ontology_service" in ctx:
+        return ctx["ontology_service"]
+    profile = (
+        ctx["graph_service"].get_active_profile()
+        if "graph_service" in ctx
+        else load_ontology_profile()
+    )
+    return OntologyService(
+        ctx["semantic_repository"],
+        profile,
+        build_id=ctx.get("active_build_id"),
+        enable_cache=False,
+    )
 
 
 def _raise_graphql_error(error: Exception) -> NoReturn:
@@ -886,7 +898,7 @@ class Query:
         iri: str,
     ) -> ResourceMetadataType | None:
         with _graphql_error_boundary():
-            meta = await _semantic_repository(info).get_resource_metadata(
+            meta = await _ontology_service(info).get_resource_metadata(
                 iri,
                 deadline=info.context.get("deadline"),
             )
@@ -899,7 +911,7 @@ class Query:
         iri: str,
     ) -> ClassInfoType | None:
         with _graphql_error_boundary():
-            class_info = await _semantic_repository(info).get_class_info(
+            class_info = await _ontology_service(info).get_class_info(
                 iri,
                 deadline=info.context.get("deadline"),
             )
@@ -913,14 +925,7 @@ class Query:
         offset: int = 0,
     ) -> list[ClassInfoType]:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            limits = (
-                info.context["graph_service"].get_active_profile().limits
-                if "graph_service" in info.context
-                else LimitsConfig()
-            )
-            validate_page(limit, offset, maximum=limits.page_max, name="list_classes")
-            classes = await semantic_repo.list_classes(
+            classes = await _ontology_service(info).list_classes(
                 limit,
                 offset,
                 deadline=info.context.get("deadline"),
@@ -934,7 +939,7 @@ class Query:
         iri: str,
     ) -> PropertyInfoType | None:
         with _graphql_error_boundary():
-            prop_info = await _semantic_repository(info).get_property_info(
+            prop_info = await _ontology_service(info).get_property_info(
                 iri,
                 deadline=info.context.get("deadline"),
             )
@@ -948,14 +953,7 @@ class Query:
         offset: int = 0,
     ) -> list[PropertyInfoType]:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            limits = (
-                info.context["graph_service"].get_active_profile().limits
-                if "graph_service" in info.context
-                else LimitsConfig()
-            )
-            validate_page(limit, offset, maximum=limits.page_max, name="list_properties")
-            properties = await semantic_repo.list_properties(
+            properties = await _ontology_service(info).list_properties(
                 limit,
                 offset,
                 deadline=info.context.get("deadline"),
@@ -1059,81 +1057,30 @@ class Query:
         info: Info[GraphQLContext, None],
     ) -> OverviewData:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            profile = _graph_service(info).get_active_profile()
-
-            deadline = info.context.get("deadline")
-            all_classes = await semantic_repo.list_classes(limit=200, offset=0, deadline=deadline)
-            sorted_classes = sorted(all_classes, key=lambda c: c.instance_count, reverse=True)[:100]
-
-            class_to_color: dict[str, str] = {}
-            for cat in profile.categories.values():
-                if cat.color:
-                    for term in cat.class_iris:
-                        resolved = (
-                            semantic_repo._resolve_iri(term)
-                            if hasattr(semantic_repo, "_resolve_iri")
-                            else term
-                        )
-                        class_to_color[resolved] = cat.color
-                        class_to_color[term] = cat.color
-
-            clusters: list[OverviewCluster] = []
-            class_iris: set[str] = set()
-            for c in sorted_classes:
-                class_iris.add(c.iri)
-                color = class_to_color.get(c.iri)
-                if not color:
-                    for parent in c.direct_parents:
-                        if parent in class_to_color:
-                            color = class_to_color[parent]
-                            break
-                if not color:
-                    for anc in c.all_ancestors:
-                        if anc in class_to_color:
-                            color = class_to_color[anc]
-                            break
-                if not color:
-                    for cat_name, cat in profile.categories.items():
-                        if cat_name.lower() == c.label.lower() and cat.color:
-                            color = cat.color
-                            break
-
-                clusters.append(
-                    OverviewCluster(
-                        class_iri=c.iri,
-                        label=c.label,
-                        instance_count=c.instance_count,
-                        color=color,
-                    )
-                )
-
-            raw_edges = await semantic_repo.get_inter_class_edges(
-                class_iris,
-                limit=500,
-                deadline=deadline,
+            overview = await _ontology_service(info).get_overview(
+                deadline=info.context.get("deadline"),
             )
-            edges = []
-            for sc, tc, p, cnt in raw_edges:
-                if deadline is not None and time.monotonic() > deadline:
-                    raise TimeoutError("Overview timed out")
-                edges.append(
-                    OverviewEdge(
-                        source_class=sc,
-                        target_class=tc,
-                        predicate=p,
-                        count=cnt,
-                    )
-                )
-
-            total_instances = sum(cl.instance_count for cl in clusters)
-            total_relationships = sum(e.count for e in edges)
-
             return OverviewData(
-                clusters=clusters,
-                edges=edges,
-                total_instances=total_instances,
-                total_relationships=total_relationships,
+                clusters=[
+                    OverviewCluster(
+                        class_iri=cluster.class_iri,
+                        label=cluster.label,
+                        instance_count=cluster.instance_count,
+                        color=cluster.color,
+                    )
+                    for cluster in overview.clusters
+                ],
+                edges=[
+                    OverviewEdge(
+                        source_class=edge.source_class,
+                        target_class=edge.target_class,
+                        predicate=edge.predicate,
+                        count=edge.count,
+                    )
+                    for edge in overview.edges
+                ],
+                total_instances=overview.total_instances,
+                total_relationships=overview.total_relationships,
             )
 
     @strawberry.field
@@ -1144,14 +1091,7 @@ class Query:
         limit: int = 50,
     ) -> list[OntologyEntity]:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            limits = (
-                info.context["graph_service"].get_active_profile().limits
-                if "graph_service" in info.context
-                else LimitsConfig()
-            )
-            validate_page(limit, 0, maximum=limits.page_max, name="get_class_instances")
-            instances = await semantic_repo.get_class_instances(
+            instances = await _ontology_service(info).get_class_instances(
                 class_iri,
                 limit=limit,
                 deadline=info.context.get("deadline"),
