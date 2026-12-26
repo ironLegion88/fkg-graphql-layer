@@ -168,3 +168,5 @@ class ComparisonResult:
     unique_properties_a: tuple[str, ...]
     unique_properties_b: tuple[str, ...]
     shared_neighbors: tuple[GraphEntity, ...]
+    shared_neighbors_total: int = 0
+    shared_neighbors_truncated: bool = False

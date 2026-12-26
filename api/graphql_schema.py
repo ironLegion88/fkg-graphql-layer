@@ -250,6 +250,8 @@ class ComparisonResult:
     unique_properties_a: list[str]
     unique_properties_b: list[str]
     shared_neighbors: list[Entity]
+    shared_neighbors_total: int
+    shared_neighbors_truncated: bool
 
 
 @strawberry.type
@@ -812,6 +814,8 @@ class Query:
                 unique_properties_a=list(result.unique_properties_a),
                 unique_properties_b=list(result.unique_properties_b),
                 shared_neighbors=[_to_api_entity(e) for e in result.shared_neighbors],
+                shared_neighbors_total=result.shared_neighbors_total,
+                shared_neighbors_truncated=result.shared_neighbors_truncated,
             )
 
     @strawberry.field

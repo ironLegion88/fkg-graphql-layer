@@ -102,6 +102,7 @@ class LimitsConfig(BaseModel):
     max_depth: int = 1
     max_nodes: int = 2000
     max_edges: int = 4000
+    compare_sample: int = 50
 
 
 class ValidationConfig(BaseModel):

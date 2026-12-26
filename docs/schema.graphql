@@ -67,6 +67,8 @@ type ComparisonResult {
   unique_properties_a: [String!]!
   unique_properties_b: [String!]!
   shared_neighbors: [Entity!]!
+  shared_neighbors_total: Int!
+  shared_neighbors_truncated: Boolean!
 }
 
 interface Entity {

@@ -939,6 +939,8 @@ self, entity_id: str) -> GraphEntity | None:
         def check_deadline():
             if deadline is not None and time.monotonic() > deadline:
                 raise TimeoutError("Compare timed out")
+
+        check_deadline()
         
         def get_types(node):
             types = set()
@@ -977,22 +979,27 @@ self, entity_id: str) -> GraphEntity | None:
         neighbors_a = get_neighbors(node_a)
         neighbors_b = get_neighbors(node_b)
         
-        shared_neighbor_ids = neighbors_a.intersection(neighbors_b)
+        shared_neighbor_ids = sorted(neighbors_a.intersection(neighbors_b))
+        sample_limit = self._profile.limits.compare_sample
+        shared_neighbors_total = len(shared_neighbor_ids)
+        shared_neighbors_truncated = shared_neighbors_total > sample_limit
         shared_neighbors = []
-        for n_id in shared_neighbor_ids:
+        for n_id in shared_neighbor_ids[:sample_limit]:
             check_deadline()
             ent = self._get_entity(n_id)
             if ent:
                 shared_neighbors.append(ent)
-                
+
         return ComparisonResult(
-            common_types=tuple(types_a.intersection(types_b)),
-            unique_types_a=tuple(types_a - types_b),
-            unique_types_b=tuple(types_b - types_a),
-            common_properties=tuple(props_a.intersection(props_b)),
-            unique_properties_a=tuple(props_a - props_b),
-            unique_properties_b=tuple(props_b - props_a),
-            shared_neighbors=tuple(shared_neighbors)
+            common_types=tuple(sorted(types_a.intersection(types_b))),
+            unique_types_a=tuple(sorted(types_a - types_b)),
+            unique_types_b=tuple(sorted(types_b - types_a)),
+            common_properties=tuple(sorted(props_a.intersection(props_b))),
+            unique_properties_a=tuple(sorted(props_a - props_b)),
+            unique_properties_b=tuple(sorted(props_b - props_a)),
+            shared_neighbors=tuple(shared_neighbors),
+            shared_neighbors_total=shared_neighbors_total,
+            shared_neighbors_truncated=shared_neighbors_truncated,
         )
 
     def _kind_for(self, entity: NamedNode) -> SemanticResourceKind:
