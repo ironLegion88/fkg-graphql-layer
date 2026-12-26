@@ -102,7 +102,11 @@ class LimitsConfig(BaseModel):
     max_depth: int = 1
     max_nodes: int = 2000
     max_edges: int = 4000
+    page_max: int = 250
     compare_sample: int = 50
+    max_relations: int = 20
+    max_kinds: int = 20
+    max_query_length: int = 200
 
 
 class ValidationConfig(BaseModel):

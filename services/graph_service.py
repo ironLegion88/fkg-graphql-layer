@@ -27,6 +27,11 @@ from services.exceptions import (
     InvalidPredicateError,
     InvalidTraversalError,
 )
+from services.validation import (
+    validate_list_length,
+    validate_page,
+    validate_text_length,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +82,11 @@ class GraphService:
         return entity
 
     async def search_entities(self, query: str) -> list[GraphEntity]:
+        validate_text_length(
+            query,
+            maximum=self._profile.limits.max_query_length,
+            name="search query",
+        )
         normalized_query = query.strip()
         if not normalized_query:
             return []
@@ -87,22 +97,35 @@ class GraphService:
         options: SearchOptions,
         deadline: float | None = None,
     ) -> SearchResult:
+        limits = self._profile.limits
+        validate_text_length(
+            options.query,
+            maximum=limits.max_query_length,
+            name="search query",
+        )
+        validate_page(
+            options.limit,
+            options.offset,
+            maximum=limits.page_max,
+            name="search",
+        )
+        validate_list_length(
+            options.kinds,
+            maximum=limits.max_kinds,
+            name="search kinds",
+        )
         normalized_query = options.query.strip()
         if not normalized_query:
             return SearchResult(entities=(), total_matches=0)
-        
-        # apply limits bounds
-        bounded_limit = min(max(options.limit, 1), self._profile.limits.max_nodes)
-        bounded_offset = max(options.offset, 0)
-        
-        bounded_options = SearchOptions(
+
+        validated_options = SearchOptions(
             query=normalized_query,
-            limit=bounded_limit,
-            offset=bounded_offset,
+            limit=options.limit,
+            offset=options.offset,
             kinds=options.kinds,
-            require_description=options.require_description
+            require_description=options.require_description,
         )
-        return await self._repository.search(bounded_options, deadline=deadline)
+        return await self._repository.search(validated_options, deadline=deadline)
 
     async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
         await self.get_entity(entity_id)
@@ -116,6 +139,11 @@ class GraphService:
         include_inferred: bool = True,
         deadline: float | None = None,
     ) -> ExpansionPreview:
+        validate_list_length(
+            relations,
+            maximum=self._profile.limits.max_relations,
+            name="relations",
+        )
         await self.get_entity(entity_id)
         requested = [r.strip() for r in relations if r.strip()]
         traversable = self._profile.predicates.traversable_predicates
@@ -206,12 +234,23 @@ self, region_id: str) -> list[GraphEntity]:
         return wines
 
     def _normalize_traversal(self, options: TraversalOptions) -> TraversalOptions:
+        validate_list_length(
+            options.relations,
+            maximum=self._profile.limits.max_relations,
+            name="relations",
+        )
         if options.max_depth <= 0 or options.max_depth > self._limits.max_depth:
             raise InvalidTraversalError(
                 f"max_depth must be between 1 and {self._limits.max_depth}"
             )
-        if options.node_limit <= 0 or options.edge_limit <= 0:
-            raise InvalidTraversalError("node_limit and edge_limit must be positive")
+        if options.node_limit <= 0 or options.node_limit > self._limits.max_nodes:
+            raise InvalidTraversalError(
+                f"node_limit must be between 1 and {self._limits.max_nodes}"
+            )
+        if options.edge_limit <= 0 or options.edge_limit > self._limits.max_edges:
+            raise InvalidTraversalError(
+                f"edge_limit must be between 1 and {self._limits.max_edges}"
+            )
 
         # Validate requested relations against profile's traversable predicates
         requested = [r.strip() for r in options.relations if r.strip()]
@@ -226,6 +265,4 @@ self, region_id: str) -> list[GraphEntity]:
         return replace(
             options,
             relations=relations,
-            node_limit=min(options.node_limit, self._limits.max_nodes),
-            edge_limit=min(options.edge_limit, self._limits.max_edges),
         )

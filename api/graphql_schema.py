@@ -41,6 +41,7 @@ from domain.models import (
 from domain.models import (
     SearchResult as DomainSearchResult,
 )
+from domain.ontology_profile import LimitsConfig
 from domain.ports import SemanticRepository
 from domain.semantic_models import (
     Annotation,
@@ -56,6 +57,7 @@ from services.exceptions import (
     GraphServiceError,
 )
 from services.graph_service import GraphService
+from services.validation import validate_page
 
 logger = logging.getLogger(__name__)
 
@@ -911,7 +913,14 @@ class Query:
         offset: int = 0,
     ) -> list[ClassInfoType]:
         with _graphql_error_boundary():
-            classes = await _semantic_repository(info).list_classes(
+            semantic_repo = _semantic_repository(info)
+            limits = (
+                info.context["graph_service"].get_active_profile().limits
+                if "graph_service" in info.context
+                else LimitsConfig()
+            )
+            validate_page(limit, offset, maximum=limits.page_max, name="list_classes")
+            classes = await semantic_repo.list_classes(
                 limit,
                 offset,
                 deadline=info.context.get("deadline"),
@@ -939,7 +948,14 @@ class Query:
         offset: int = 0,
     ) -> list[PropertyInfoType]:
         with _graphql_error_boundary():
-            properties = await _semantic_repository(info).list_properties(
+            semantic_repo = _semantic_repository(info)
+            limits = (
+                info.context["graph_service"].get_active_profile().limits
+                if "graph_service" in info.context
+                else LimitsConfig()
+            )
+            validate_page(limit, offset, maximum=limits.page_max, name="list_properties")
+            properties = await semantic_repo.list_properties(
                 limit,
                 offset,
                 deadline=info.context.get("deadline"),
@@ -1129,10 +1145,15 @@ class Query:
     ) -> list[OntologyEntity]:
         with _graphql_error_boundary():
             semantic_repo = _semantic_repository(info)
-            bounded_limit = max(1, min(limit, 100))
+            limits = (
+                info.context["graph_service"].get_active_profile().limits
+                if "graph_service" in info.context
+                else LimitsConfig()
+            )
+            validate_page(limit, 0, maximum=limits.page_max, name="get_class_instances")
             instances = await semantic_repo.get_class_instances(
                 class_iri,
-                limit=bounded_limit,
+                limit=limit,
                 deadline=info.context.get("deadline"),
             )
             return [

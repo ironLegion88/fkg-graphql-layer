@@ -283,7 +283,7 @@ class OxigraphSemanticRepository:
         self._check_deadline(deadline)
         classes = []
         nodes = {q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#Class"), None) if isinstance(q.subject, NamedNode)}
-        for c in list(nodes)[offset:offset+limit]:
+        for c in sorted(nodes)[offset:offset+limit]:
             self._check_deadline(deadline)
             info = self._get_class_info(c, deadline=deadline)
             if info:
@@ -300,7 +300,7 @@ class OxigraphSemanticRepository:
         props = []
         nodes = {q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#ObjectProperty"), None) if isinstance(q.subject, NamedNode)}
         nodes.update(q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#DatatypeProperty"), None) if isinstance(q.subject, NamedNode))
-        for p in list(nodes)[offset:offset+limit]:
+        for p in sorted(nodes)[offset:offset+limit]:
             self._check_deadline(deadline)
             info = self._get_property_info(p, deadline=deadline)
             if info:
