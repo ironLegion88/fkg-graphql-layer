@@ -79,6 +79,24 @@ class OntologyService:
         ] = weakref.WeakKeyDictionary()
         self._in_flight_fills: set[asyncio.Task[object]] = set()
 
+    async def close(self, timeout: float = 5.0) -> None:
+        """Cancel in-flight cache fills on the current loop with a bounded wait."""
+        loop = asyncio.get_running_loop()
+        pending = [
+            task
+            for task in list(self._in_flight_fills)
+            if not task.done() and task.get_loop() is loop
+        ]
+        if not pending:
+            return
+        for task in pending:
+            task.cancel()
+        _, still_pending = await asyncio.wait(pending, timeout=timeout)
+        for task in still_pending:
+            task.add_done_callback(
+                lambda done: None if done.cancelled() else done.exception()
+            )
+
     def _lock_for(self, slot: str) -> asyncio.Lock:
         loop = asyncio.get_running_loop()
         locks = self._loop_locks.get(loop)

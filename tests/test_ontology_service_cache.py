@@ -489,3 +489,70 @@ def test_concurrent_calls_across_two_event_loops_do_not_deadlock() -> None:
     assert isinstance(results["loop2"], list)
     assert [c.iri for c in results["loop1"]] == ["http://ex/#A"]
     assert [c.iri for c in results["loop2"]] == ["http://ex/#A"]
+
+
+async def test_close_cancels_and_drains_in_flight_fills() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = asyncio.Event()
+    never_set = asyncio.Event()
+
+    class _HangingRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            started.set()
+            await never_set.wait()
+            return []
+
+    service = OntologyService(_HangingRepo(), profile, build_id="build-close")
+    caller = asyncio.create_task(service.list_classes(limit=10))
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(caller, timeout=2.0)
+
+    assert len(service._in_flight_fills) == 1
+    await asyncio.wait_for(service.close(timeout=0.5), timeout=2.0)
+    assert len(service._in_flight_fills) == 0
+
+
+async def test_close_bounds_wait_for_shielded_worker() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_worker() -> list[ClassInfo]:
+        started.set()
+        release.wait(timeout=2.0)
+        return []
+
+    class _SlowRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return await asyncio.to_thread(slow_worker)
+
+    service = OntologyService(_SlowRepo(), profile, build_id="build-close-bound")
+    caller = asyncio.create_task(service.list_classes(limit=10))
+    while not started.is_set():
+        await asyncio.sleep(0.005)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(caller, timeout=2.0)
+
+    t0 = time.monotonic()
+    try:
+        await asyncio.wait_for(service.close(timeout=0.05), timeout=2.0)
+        elapsed = time.monotonic() - t0
+    finally:
+        release.set()
+
+    assert elapsed < 0.5
