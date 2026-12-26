@@ -1636,5 +1636,84 @@ describe('bounded graph state', () => {
       })
       expect(state.undoRedoStack.undoStack).toHaveLength(0)
     })
+
+    it('preserves the original previous confirmedFilters when merging two updates in one request', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const subsetC = { direction: 'OUTGOING' as const, relations: ['hasIngredient'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('C1')],
+          relationships: [relationship(hub, entity('C1'), 'hasIngredient')],
+          page_info: { truncated: true, next_cursor: 'cursor-c' },
+        },
+        requestId: 3,
+        filterOptions: subsetC,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetC] },
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(2)
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undone.nextCursorByFilter,
+          undone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a' }])
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          redone.nextCursorByFilter,
+          redone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
+    })
   })
 })

@@ -355,4 +355,24 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('Provenance')
     expect(html).toContain('Consistency')
   })
+
+  it('InspectorPanel defaults to the Class tab when cached metadata has semantic_kind OWL_CLASS', () => {
+    const queryClient = createTestQueryClient()
+    const classIri = 'http://example.org/wine#Wine'
+    const classMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: classIri,
+      preferred_label: 'Wine',
+      semantic_kind: 'OWL_CLASS',
+      asserted_types: [],
+      inferred_types: [],
+    }
+    queryClient.setQueryData(['resource-metadata', classIri], classMeta)
+    const html = renderToString(
+      <QueryClientProvider client={queryClient}>
+        <InspectorPanel selectedId={classIri} />
+      </QueryClientProvider>,
+    )
+    expect(html).toMatch(/id="tab-class"[^>]*aria-selected="true"/)
+  })
 })
