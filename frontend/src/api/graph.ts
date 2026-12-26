@@ -247,7 +247,7 @@ const getResourceMetadataQuery = `
       preferred_label
       descriptions { value language datatype predicate_iri }
       aliases { value language datatype predicate_iri }
-      annotations { predicate_iri value language }
+      annotations { predicate_iri value language datatype }
       source_graphs
       build_id
     }

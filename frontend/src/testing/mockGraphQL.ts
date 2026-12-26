@@ -321,7 +321,14 @@ export function mockGraphQLResponse(
               },
             ],
             aliases: [],
-            annotations: [],
+            annotations: [
+              {
+                predicate_iri: 'http://foodkg.org/ontology/food#prepTimeMinutes',
+                value: '30',
+                language: null,
+                datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+              },
+            ],
             source_graphs: ['urn:fkg:graph:asserted'],
             build_id: 'ca3f45ba',
           },
