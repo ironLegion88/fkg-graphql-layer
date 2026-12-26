@@ -345,6 +345,7 @@ All of `docs/` together is about 10,000 lines. Open a document only for the reas
 | Document | Lines | Open it for | Trust |
 |---|---:|---|---|
 | `docs/project-status-2026-11-21.md` | 918 | Known defects by root cause, requirement status, CI and branch facts | Code-verified on that date; each finding is labelled executed / read / not verified |
+| `docs/architecture-audit-2026-12-19.md` | 572 | Whether the design and the plan are right: scope, measured latencies, recommendations, proposed roadmap | Dated record; each finding carries an evidence label. Raw measurement outputs are not in the repository |
 | `docs/ontology-graph-explorer-requirements.md` | 1510 | The normative requirement text behind an ID such as `GE-006` | Authoritative for intent |
 | `docs/schema.graphql` | 342 | The API contract | Generated; regenerate if in doubt |
 | `docs/sprint-2-implementation-plan.md` | 378 | Batch scope and exit gates | Plan, not status. Names a branch that never existed |
