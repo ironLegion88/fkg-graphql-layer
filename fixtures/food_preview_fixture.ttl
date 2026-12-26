@@ -1,0 +1,263 @@
+@prefix food: <http://foodkg.org/ontology/food#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+food:Cuisine_Preview_Hub a food:Cuisine ;
+    rdfs:label "Preview Hub Cuisine"@en ;
+    food:pairsWellWith food:Dish_Preview_Out_1, food:Dish_Preview_Out_2, food:Dish_Preview_Out_3 .
+
+food:Recipe_Preview_Entry a food:Recipe ;
+    rdfs:label "Preview Entry Recipe"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_01 a food:Recipe ;
+    rdfs:label "Preview Recipe 01"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_02 a food:Recipe ;
+    rdfs:label "Preview Recipe 02"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_03 a food:Recipe ;
+    rdfs:label "Preview Recipe 03"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_04 a food:Recipe ;
+    rdfs:label "Preview Recipe 04"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_05 a food:Recipe ;
+    rdfs:label "Preview Recipe 05"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_06 a food:Recipe ;
+    rdfs:label "Preview Recipe 06"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_07 a food:Recipe ;
+    rdfs:label "Preview Recipe 07"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_08 a food:Recipe ;
+    rdfs:label "Preview Recipe 08"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_09 a food:Recipe ;
+    rdfs:label "Preview Recipe 09"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_10 a food:Recipe ;
+    rdfs:label "Preview Recipe 10"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_11 a food:Recipe ;
+    rdfs:label "Preview Recipe 11"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_12 a food:Recipe ;
+    rdfs:label "Preview Recipe 12"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_13 a food:Recipe ;
+    rdfs:label "Preview Recipe 13"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_14 a food:Recipe ;
+    rdfs:label "Preview Recipe 14"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_15 a food:Recipe ;
+    rdfs:label "Preview Recipe 15"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_16 a food:Recipe ;
+    rdfs:label "Preview Recipe 16"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_17 a food:Recipe ;
+    rdfs:label "Preview Recipe 17"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_18 a food:Recipe ;
+    rdfs:label "Preview Recipe 18"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_19 a food:Recipe ;
+    rdfs:label "Preview Recipe 19"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_20 a food:Recipe ;
+    rdfs:label "Preview Recipe 20"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_21 a food:Recipe ;
+    rdfs:label "Preview Recipe 21"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_22 a food:Recipe ;
+    rdfs:label "Preview Recipe 22"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_23 a food:Recipe ;
+    rdfs:label "Preview Recipe 23"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_24 a food:Recipe ;
+    rdfs:label "Preview Recipe 24"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_25 a food:Recipe ;
+    rdfs:label "Preview Recipe 25"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_26 a food:Recipe ;
+    rdfs:label "Preview Recipe 26"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_27 a food:Recipe ;
+    rdfs:label "Preview Recipe 27"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_28 a food:Recipe ;
+    rdfs:label "Preview Recipe 28"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_29 a food:Recipe ;
+    rdfs:label "Preview Recipe 29"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_30 a food:Recipe ;
+    rdfs:label "Preview Recipe 30"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_31 a food:Recipe ;
+    rdfs:label "Preview Recipe 31"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_32 a food:Recipe ;
+    rdfs:label "Preview Recipe 32"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_33 a food:Recipe ;
+    rdfs:label "Preview Recipe 33"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_34 a food:Recipe ;
+    rdfs:label "Preview Recipe 34"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_35 a food:Recipe ;
+    rdfs:label "Preview Recipe 35"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_36 a food:Recipe ;
+    rdfs:label "Preview Recipe 36"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_37 a food:Recipe ;
+    rdfs:label "Preview Recipe 37"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_38 a food:Recipe ;
+    rdfs:label "Preview Recipe 38"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_39 a food:Recipe ;
+    rdfs:label "Preview Recipe 39"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_40 a food:Recipe ;
+    rdfs:label "Preview Recipe 40"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_41 a food:Recipe ;
+    rdfs:label "Preview Recipe 41"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_42 a food:Recipe ;
+    rdfs:label "Preview Recipe 42"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_43 a food:Recipe ;
+    rdfs:label "Preview Recipe 43"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_44 a food:Recipe ;
+    rdfs:label "Preview Recipe 44"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_45 a food:Recipe ;
+    rdfs:label "Preview Recipe 45"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_46 a food:Recipe ;
+    rdfs:label "Preview Recipe 46"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_47 a food:Recipe ;
+    rdfs:label "Preview Recipe 47"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_48 a food:Recipe ;
+    rdfs:label "Preview Recipe 48"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_49 a food:Recipe ;
+    rdfs:label "Preview Recipe 49"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_50 a food:Recipe ;
+    rdfs:label "Preview Recipe 50"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_51 a food:Recipe ;
+    rdfs:label "Preview Recipe 51"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_52 a food:Recipe ;
+    rdfs:label "Preview Recipe 52"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_53 a food:Recipe ;
+    rdfs:label "Preview Recipe 53"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_54 a food:Recipe ;
+    rdfs:label "Preview Recipe 54"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_55 a food:Recipe ;
+    rdfs:label "Preview Recipe 55"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_56 a food:Recipe ;
+    rdfs:label "Preview Recipe 56"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_57 a food:Recipe ;
+    rdfs:label "Preview Recipe 57"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_58 a food:Recipe ;
+    rdfs:label "Preview Recipe 58"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Recipe_Preview_59 a food:Recipe ;
+    rdfs:label "Preview Recipe 59"@en ;
+    food:hasCuisine food:Cuisine_Preview_Hub .
+
+food:Dish_Preview_Out_1 a food:Dish ;
+    rdfs:label "Preview Out Dish 1"@en .
+
+food:Dish_Preview_Out_2 a food:Dish ;
+    rdfs:label "Preview Out Dish 2"@en .
+
+food:Dish_Preview_Out_3 a food:Dish ;
+    rdfs:label "Preview Out Dish 3"@en .
+
+food:Dish_Preview_In_1 a food:Dish ;
+    rdfs:label "Preview In Dish 1"@en ;
+    food:pairsWellWith food:Cuisine_Preview_Hub .
+
+food:Dish_Preview_In_2 a food:Dish ;
+    rdfs:label "Preview In Dish 2"@en ;
+    food:pairsWellWith food:Cuisine_Preview_Hub .
