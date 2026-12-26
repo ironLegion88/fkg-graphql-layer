@@ -25,7 +25,7 @@ graphql_layer/
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
 ├── tests/                  pytest (234 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 218, Playwright 32 mocked + 35 real-backend)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 226, Playwright 32 mocked + 35 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -159,12 +159,12 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | File | Lines | Role |
 |---|---:|---|
 | `main.tsx` | 28 | Mounts `App` in a `QueryClientProvider`; `?benchmark=1` runs the renderer benchmark instead |
-| `App.tsx` | 2234 | Application workspace wiring (`graphWorkspaceReducer` + request sequencing/abort) and UI panels (see section map below) |
+| `App.tsx` | 2244 | Application workspace wiring (`graphWorkspaceReducer` + request sequencing/abort) and UI panels (see section map below) |
 | `api/graph.ts` | 623 | The GraphQL client, every query document (also exported together as `graphDocuments`), `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
 | `testing/mockGraphQL.ts` | 515 | The single source of mock API responses (`mockGraphQLResponse`), shared by `api/contract.test.ts` and `e2e/fixtures/mockApi.ts`; no Playwright import |
 | `interfaces/models.ts` | 300 | TypeScript types mirroring the API (snake_case fields, including `GraphPathStep`) |
 | `interfaces/renderers.ts` | 35 | Renderer prop contracts (`DetailGraphRenderer`, `OverviewGraphRenderer`) |
-| `graph/state.ts` | 1580 | Pure workspace reducer (`graphWorkspaceReducer`), per-filter expansion cursors (`nextCursorByFilter`, `canonicalExpansionFilterKey`), panel-scoped confirmed subset state (`confirmedFiltersByEntity`), live-budget multi-bucket runner (`executeExpansionTargets`), `shouldClearPendingCompatibility`, `capGraphToLimits`, `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
+| `graph/state.ts` | 1598 | Pure workspace reducer (`graphWorkspaceReducer`), per-filter expansion cursors (`nextCursorByFilter`, `canonicalExpansionFilterKey`), panel-scoped confirmed subset state (`confirmedFiltersByEntity`), live-budget multi-bucket runner (`executeExpansionTargets`), `shouldClearPendingCompatibility`, `capGraphToLimits`, `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
 | `graph/CytoscapeGraph.tsx` | 455 | Detail canvas; memoised stylesheet, selection sync, reduced-motion context, imperative handle (`fit`, `focusNode`, `runLayout`, camera and positions) |
 | `graph/cytoscapeSelection.ts` | 25 | Pure helper syncing selected node state onto a Cytoscape instance |
 | `graph/styling.ts` | 144 | `getNodeStyling`, `buildCytoscapeElements` (profile categories → shapes and colours, including `OWL_CLASS` and snake_case property kinds) |
@@ -174,12 +174,12 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | `graph/webglDetect.ts` | 104 | WebGL 2 capability check |
 | `graph/usePrefersReducedMotion.ts` | 42 | Operating-system reduced-motion hook |
 | `shell/AppShell.tsx` | 346 | Three-panel layout, header, resizers, panel toggles, graph stats |
-| `navigation/SearchPanel.tsx` | 328 | Search tab (`search` query, kind filter, namespace prefix filter, paging) |
+| `navigation/SearchPanel.tsx` | 338 | Search tab (`search` query, kind filter, namespace prefix filter, paging) |
 | `navigation/searchFilters.ts` | 16 | Pure helper expanding `prefix:` namespace filters against profile prefixes |
 | `navigation/ClassTree.tsx` | 330 | Classes tab (`list_classes`) |
 | `navigation/PropertyBrowser.tsx` | 276 | Properties tab (`list_properties`) |
 | `navigation/propertyKind.ts` | 9 | Display-label mapping for backend property-kind enum values |
-| `navigation/CommandPalette.tsx` | 322 | Ctrl+K palette |
+| `navigation/CommandPalette.tsx` | 307 | Ctrl+K palette |
 | `navigation/SemanticLegend.tsx` | 66 | Category legend |
 | `navigation/LanguageSelector.tsx` | 50 | Language dropdown |
 | `inspector/InspectorPanel.tsx` | 400 | Right panel: tabs and data fetching for the five inspectors |
@@ -192,21 +192,21 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | `exploration/PathBuilder.tsx` | 562 | Paths tab (`find_path` with `steps` direction and inferred markers) |
 | `exploration/EntityComparison.tsx` | 666 | Compare tab (`compare`) |
 | `exploration/ExplanationPanel.tsx` | 239 | "Why?" dialog (`get_explanation`; uses `useFocusTrap`) |
-| `views/VisibleGraphTable.tsx` | 691 | Table of every visible relationship |
+| `views/VisibleGraphTable.tsx` | 714 | Table of every visible relationship |
 | `views/edgeDirection.ts` | 13 | Pure helper deriving `In`/`Out` direction relative to the focal entity |
 | `views/HierarchyTreeView.tsx` | 492 | Generic accessible tree |
 | `views/treeBuilders.tsx` | 391 | Builders for path, comparison, proof and class trees |
 | `session/SessionManager.tsx` | 657 | Save / restore / share dialog (uses `useFocusTrap`) |
 | `session/sessionSchema.ts` | 225 | `serializeSession`, `deserializeSession`, version constant |
 | `session/sessionCompatibility.ts` | 201 | `checkCompatibility`, `checkDeepLinkCompatibility`, `filterSessionForPartialRestore` |
-| `session/sessionStorage.ts` | 178 | localStorage keys and functions |
+| `session/sessionStorage.ts` | 189 | localStorage keys, functions, and `shouldAutoSave` profile/suspension gate |
 | `session/sessionFile.ts` | 65 | File download and upload |
 | `session/deepLinks.ts` | 154 | URL-hash parse, format and update |
 | `accessibility/GraphSummary.tsx` | 141 | Live-region summary of the graph |
 | `accessibility/FocusManager.tsx` | 96 | Skip links; an unused `FocusTrap` component |
 | `accessibility/useFocusTrap.ts` | 132 | Focus-trap hook (used by preview dialog, command palette, explanation panel, session manager) |
 | `accessibility/contrast.ts` | 96 | Pure WCAG contrast-ratio helpers |
-| `accessibility/shortcuts.ts` | 45 | Pure `resolveGlobalShortcut` guard (IME composition, modal state, editable targets) |
+| `accessibility/shortcuts.ts` | 61 | Pure `resolveGlobalShortcut` guard (single decision point for IME composition, modal/palette state, browser save/open suppression, and editable targets) |
 | `accessibility/ReducedMotion.tsx`, `ReducedMotionContext.ts` | 120, 22 | Manual reduced-motion toggle and context |
 | `benchmark/*` | — | Renderer benchmark from July (`runRendererBenchmark.ts`, `generateFixture.ts`) |
 
@@ -216,22 +216,22 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 | Lines | What is there |
 |---|---|
-| 99-250 | Workspace `useReducer(graphWorkspaceReducer)` + UI filter/dialog `useState`, abort/sequence refs, profile & overview effects |
-| 252-340 | Startup deep-link read-and-clear and auto-restore (252-305), deferred profile/build compatibility checks (307-339) |
-| 341-379 | Auto-save debounce (suspended on deep links and auto-restore compatibility warnings until the next graph mutation) |
-| 448-457 | `expansionRequest` helper |
-| 458-783 | `inspectEntity`, `performExpansion`, `runExpansionTargets`, `expandSelected`, `handleConfirmPreviewExpand` (abort + `requestId` guarded; panel-scoped confirmed subset `"Load more"` continuation) |
-| 784-923 | `cancelMultiHop`, `executeMultiHopExpansion` |
-| 924-969 | `resetGraph` (clears hash and restores default filters), `handleRestoreSession`, `handleClearSession` |
-| 970-1043 | `handleDrillDownToClass` |
-| 1044-1116 | fit, focus, pin, `handleUndo`, `handleRedo`, collapse, remove, unified global shortcut listener (`resolveGlobalShortcut`) |
-| 1118-1168 | filter setters, `handleHighlightPath` (uses `path.steps`), comparison pins, `handleOpenExplanation` |
-| 1169-1343 | Command-palette actions |
-| 1344-1484 | Left panel (tab bar and five tabs) |
-| 1485-1823 | Centre panel (toolbar, notice, summary, table / overview / canvas) |
-| 1824-2091 | Traversal controls (hop mode, depth, direction, predicates, Expand / Load more buttons, connections table) |
-| 2092-2153 | Inspector wiring and header actions |
-| 2154-2234 | Render tree (shell, palette, preview dialog, explanation panel, session manager) |
+| 99-251 | Workspace `useReducer(graphWorkspaceReducer)` + UI filter/dialog `useState`, abort/sequence refs, profile & overview effects |
+| 253-341 | Startup deep-link read-and-clear and auto-restore (253-306), deferred profile/build compatibility checks (308-340) |
+| 342-386 | Auto-save debounce (`shouldAutoSave`: waits for loaded profile, suspended on deep links and auto-restore compatibility warnings until the next graph mutation) |
+| 456-465 | `expansionRequest` helper |
+| 466-791 | `inspectEntity`, `performExpansion`, `runExpansionTargets`, `expandSelected`, `handleConfirmPreviewExpand` (abort + `requestId` guarded; panel-scoped confirmed subset `"Load more"` continuation) |
+| 792-931 | `cancelMultiHop`, `executeMultiHopExpansion` |
+| 932-977 | `resetGraph` (clears hash and restores default filters), `handleRestoreSession`, `handleClearSession` |
+| 978-1051 | `handleDrillDownToClass` |
+| 1052-1127 | fit, focus, pin, `handleUndo`, `handleRedo`, collapse, remove, unified global shortcut listener (`resolveGlobalShortcut`) |
+| 1128-1178 | filter setters, `handleHighlightPath` (uses `path.steps`), comparison pins, `handleOpenExplanation` |
+| 1179-1353 | Command-palette actions |
+| 1354-1494 | Left panel (tab bar and five tabs) |
+| 1495-1833 | Centre panel (toolbar, notice, summary, table / overview / canvas) |
+| 1834-2101 | Traversal controls (hop mode, depth, direction, predicates, Expand / Load more buttons, connections table) |
+| 2102-2163 | Inspector wiring and header actions |
+| 2164-2244 | Render tree (shell, palette, preview dialog, explanation panel, session manager) |
 
 ---
 
@@ -254,8 +254,8 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 | "Why?" explanation | `inspector/ProvenancePanel.tsx`, `exploration/ExplanationPanel.tsx` | `get_explanation` (stub); `ingestion/reasoners/*` |
 | Paths | `exploration/PathBuilder.tsx`; `App.tsx` `handleHighlightPath` | `find_path` → `repository._find_shortest_path` (`GraphPath.steps` direction & provenance) |
 | Comparison | `exploration/EntityComparison.tsx` | `compare` → `repository._compare_entities` |
-| Sessions | `session/*`, `session/sessionCompatibility.ts`; `App.tsx` 252-379 and 924-969 (auto-save suspended on deep links and auto-restore warnings until the next graph mutation) | none (browser only) |
-| Deep links | `session/deepLinks.ts`; `App.tsx` 252-339 (read once and cleared from URL; address bar does not mirror the graph) | none |
+| Sessions | `session/*`, `session/sessionCompatibility.ts`; `App.tsx` 253-386 and 932-977 (auto-save waits for profile load and stays suspended on deep links and auto-restore warnings until the next graph mutation) | none (browser only) |
+| Deep links | `session/deepLinks.ts`; `App.tsx` 253-340 (read once and cleared from URL; address bar does not mirror the graph) | none |
 | Accessibility | `accessibility/*`, `views/VisibleGraphTable.tsx`, `views/HierarchyTreeView.tsx` | — |
 | Query limits, timeout, role | — | `api/security.py`; `_graph_service`, `_graphql_error_boundary`, and `FKGSchema.process_errors` in `api/graphql_schema.py` |
 | Error codes | — | `services/exceptions.py` |
@@ -310,7 +310,7 @@ Counts are collected test items (234 in total, including 5 HermiT tests in `test
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
 
-### Frontend unit tests (vitest, 218 tests in 21 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 226 tests in 21 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts`, `accessibility/shortcuts.test.ts`, `accessibility/contrast.test.ts`, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 

@@ -18,7 +18,7 @@ An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprin
 - There is no authentication (`C8`).
 - Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`35` tests) tests against real temporary Wine and Food stores and API.
 - Search matches labels, alternate labels, local names, and exact compact or full IRIs (no substring matching on full IRIs). Page sizes, list lengths, and query lengths are validated against profile limits, deadlines are enforced across traversal, comparison, search, and schema-browsing calls, `compare` returns a bounded sample of shared neighbours with total/truncated metadata, and the five legacy Wine-era query fields (`get_wine`, `search_entities`, `get_neighbors`, `get_relationships`, `expand`) are deprecated.
-- The address bar no longer mirrors the graph; share links are generated from the Sessions dialog. Opening a shared link or auto-restoring a session with compatibility warnings or errors suspends auto-save until the next graph mutation. Subset preview confirmations scope `"Load more"` to the active panel filter, record one undo step per confirmation (including cursor-only buckets), and check live node/edge budgets between buckets. The predicate filter offers only traversable predicates, the search namespace filter expands `prefix:` IRIs on the current page, the canvas syncs selection without resetting dragged positions and honours the reduced-motion toggle, the table shows real `In`/`Out` directions, global shortcuts respect IME composition, open modal dialogs, and editable targets, and the UI matches backend `OWL_CLASS` / property-kind values and full-IRI characteristics.
+- The address bar no longer mirrors the graph; share links are generated from the Sessions dialog. Opening a shared link or auto-restoring a session with compatibility warnings or errors suspends auto-save until the next graph mutation, and auto-save waits until the active profile has loaded. Subset preview confirmations scope `"Load more"` to the active panel filter, record one undo step per confirmation (including cursor-only buckets, while skipping no-op entries), keep newer subsets when collapsing older ones, and check live node/edge budgets between buckets. The predicate filter offers only traversable predicates, the search namespace filter expands `prefix:` IRIs on the current page, the canvas syncs selection without resetting dragged positions and honours the reduced-motion toggle, the table shows real `In`/`Out` directions, one handler governs global shortcuts (IME composition disables all shortcuts; behind another modal dialog, shortcuts do nothing except `Ctrl+S`/`Ctrl+O` still suppress the browser dialog; while the command palette is open only `Ctrl+K` toggles it; save, restore, undo, and redo ignore editable targets including `contentEditable`), and the UI matches backend `OWL_CLASS` / property-kind values and full-IRI characteristics.
 
 Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
 
@@ -136,7 +136,7 @@ Other operator commands:
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 218 unit tests (vitest, 21 files)
+npm test                                      # 226 unit tests (vitest, 21 files)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests
