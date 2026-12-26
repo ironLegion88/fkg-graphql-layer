@@ -1083,7 +1083,7 @@ function App() {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null
-      const shortcut = resolveGlobalShortcut(
+      const decision = resolveGlobalShortcut(
         {
           ctrlKey: event.ctrlKey,
           metaKey: event.metaKey,
@@ -1092,28 +1092,30 @@ function App() {
           isComposing: event.isComposing,
           target,
         },
-        { hasOtherModalOpen },
+        { hasOtherModalOpen, isCommandPaletteOpen },
       )
-      if (!shortcut) return
+      if (decision.preventDefault) {
+        event.preventDefault()
+      }
+      if (!decision.action) return
 
-      event.preventDefault()
-      if (shortcut === 'palette') {
-        setIsCommandPaletteOpen(true)
-      } else if (shortcut === 'save') {
+      if (decision.action === 'palette') {
+        setIsCommandPaletteOpen((open) => !open)
+      } else if (decision.action === 'save') {
         setSessionManagerTab('save')
         setIsSessionManagerOpen(true)
-      } else if (shortcut === 'restore') {
+      } else if (decision.action === 'restore') {
         setSessionManagerTab('restore')
         setIsSessionManagerOpen(true)
-      } else if (shortcut === 'undo') {
+      } else if (decision.action === 'undo') {
         handleUndo()
-      } else if (shortcut === 'redo') {
+      } else if (decision.action === 'redo') {
         handleRedo()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleRedo, handleUndo, hasOtherModalOpen])
+  }, [handleRedo, handleUndo, hasOtherModalOpen, isCommandPaletteOpen])
 
   function toggleRelation(relation: string) {
     setSelectedRelations((current) => {

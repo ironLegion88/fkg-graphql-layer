@@ -1,5 +1,10 @@
 export type GlobalShortcut = 'palette' | 'save' | 'restore' | 'undo' | 'redo'
 
+export interface GlobalShortcutDecision {
+  action: GlobalShortcut | null
+  preventDefault: boolean
+}
+
 export interface ShortcutEventInput {
   ctrlKey: boolean
   metaKey: boolean
@@ -14,19 +19,30 @@ export interface ShortcutEventInput {
 
 export interface ShortcutContext {
   hasOtherModalOpen: boolean
+  isCommandPaletteOpen?: boolean
 }
+
+const NO_ACTION: GlobalShortcutDecision = { action: null, preventDefault: false }
+const PREVENT_ONLY: GlobalShortcutDecision = { action: null, preventDefault: true }
 
 export function resolveGlobalShortcut(
   event: ShortcutEventInput,
-  context: ShortcutContext = { hasOtherModalOpen: false },
-): GlobalShortcut | null {
-  if (event.isComposing) return null
-  if (!event.ctrlKey && !event.metaKey) return null
+  context: ShortcutContext = { hasOtherModalOpen: false, isCommandPaletteOpen: false },
+): GlobalShortcutDecision {
+  if (event.isComposing) return NO_ACTION
+  if (!event.ctrlKey && !event.metaKey) return NO_ACTION
 
   const key = event.key.toLowerCase()
   if (key === 'k') {
-    if (context.hasOtherModalOpen) return null
-    return 'palette'
+    if (context.hasOtherModalOpen) return NO_ACTION
+    return { action: 'palette', preventDefault: true }
+  }
+
+  if (context.isCommandPaletteOpen) return NO_ACTION
+
+  if (context.hasOtherModalOpen) {
+    if (key === 's' || key === 'o') return PREVENT_ONLY
+    return NO_ACTION
   }
 
   const tagName = event.target?.tagName?.toLowerCase()
@@ -35,11 +51,11 @@ export function resolveGlobalShortcut(
     tagName === 'textarea' ||
     tagName === 'select' ||
     Boolean(event.target?.isContentEditable)
-  if (isEditable) return null
+  if (isEditable) return NO_ACTION
 
-  if (key === 's') return 'save'
-  if (key === 'o') return 'restore'
-  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
-  if (key === 'y') return 'redo'
-  return null
+  if (key === 's') return { action: 'save', preventDefault: true }
+  if (key === 'o') return { action: 'restore', preventDefault: true }
+  if (key === 'z') return { action: event.shiftKey ? 'redo' : 'undo', preventDefault: true }
+  if (key === 'y') return { action: 'redo', preventDefault: true }
+  return NO_ACTION
 }
