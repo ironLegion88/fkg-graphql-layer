@@ -730,12 +730,13 @@ export function collapseNodeExpansion(
     ...stack.undoStack.slice(0, index),
     ...stack.undoStack.slice(index + 1),
   ]
+  const isTopOfUndoStack = index === stack.undoStack.length - 1
 
   return {
     graph: newGraph,
     stack: {
       undoStack: newUndoStack,
-      redoStack: [...stack.redoStack, record],
+      redoStack: isTopOfUndoStack ? [...stack.redoStack, record] : stack.redoStack,
     },
     collapsedRecord: record,
   }
@@ -1102,12 +1103,29 @@ export function graphWorkspaceReducer(
       }
       const collapsedIndex = state.undoRedoStack.undoStack.indexOf(collapsedRecord)
       const laterConfirmedEntities = new Set<string>()
+      let relinkedUndoStack = newStack.undoStack
       if (collapsedIndex !== -1) {
-        for (let i = collapsedIndex + 1; i < state.undoRedoStack.undoStack.length; i++) {
-          for (const change of state.undoRedoStack.undoStack[i].confirmedFilterChanges ?? []) {
-            laterConfirmedEntities.add(change.entityId)
-          }
+        const relinkByEntity = new Map<string, ConfirmedEntityFilters | null>()
+        for (const change of collapsedRecord.confirmedFilterChanges ?? []) {
+          relinkByEntity.set(change.entityId, change.previous)
         }
+        relinkedUndoStack = newStack.undoStack.map((record, i) => {
+          if (i < collapsedIndex || !record.confirmedFilterChanges) {
+            return record
+          }
+          let changed = false
+          const nextChanges = record.confirmedFilterChanges.map((change) => {
+            laterConfirmedEntities.add(change.entityId)
+            if (relinkByEntity.has(change.entityId)) {
+              const relinkedPrevious = relinkByEntity.get(change.entityId) ?? null
+              relinkByEntity.delete(change.entityId)
+              changed = true
+              return { ...change, previous: relinkedPrevious }
+            }
+            return change
+          })
+          return changed ? { ...record, confirmedFilterChanges: nextChanges } : record
+        })
       }
       const nextCursors = applyCursorChanges(state.nextCursorByFilter, collapsedRecord, 'undo')
       const confirmedRecord =
@@ -1133,7 +1151,10 @@ export function graphWorkspaceReducer(
       return {
         ...state,
         graph: newGraph,
-        undoRedoStack: newStack,
+        undoRedoStack:
+          relinkedUndoStack === newStack.undoStack
+            ? newStack
+            : { ...newStack, undoStack: relinkedUndoStack },
         nextCursorByFilter: nextCursors,
         confirmedFiltersByEntity: nextConfirmedFilters,
         ...reconciled,
