@@ -883,7 +883,7 @@ export function graphWorkspaceReducer(
               redoStack: [],
             }
           : state.undoRedoStack
-        : pushHistory && (hasChanges || cursorChanged || confirmedChanged)
+        : pushHistory && (hasChanges || cursorChanged)
           ? pushUndoExpansion(state.undoRedoStack, recordWithCursor)
           : state.undoRedoStack
       const nextCursors = withCursorValue(state.nextCursorByFilter, cursorKey, nextCursor)

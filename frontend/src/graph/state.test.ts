@@ -1602,5 +1602,39 @@ describe('bounded graph state', () => {
         ),
       ).toEqual([{ filter: subsetB, cursor: 'cursor-b' }])
     })
+
+    it('does not push an undo entry when a confirmation changes only confirmedFiltersByEntity', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [],
+          relationships: [],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: subsetFilter,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetFilter] },
+      })
+
+      expect(state.confirmedFiltersByEntity[hub.id]).toEqual({
+        panelFilterKey: panelKey,
+        filters: [subsetFilter],
+      })
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+    })
   })
 })
