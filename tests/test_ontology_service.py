@@ -165,3 +165,63 @@ async def test_get_overview_caches_class_listing_per_build(
     assert first.json().get("errors") is None
     assert second.json().get("errors") is None
     assert calls == 1
+
+
+async def test_semantic_info_and_metadata_check_deadline_mid_method(
+    real_store_root: Path,
+    monkeypatch,
+) -> None:
+    import pytest
+
+    from adapters.oxigraph import semantic_repository as sem_mod
+    from services.exceptions import GraphTimeoutError
+
+    class _Clock:
+        def __init__(self) -> None:
+            self.now = 0.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+    clock = _Clock()
+    monkeypatch.setattr(sem_mod.time, "monotonic", clock.monotonic)
+
+    base_repo = open_semantic_repository(real_store_root)
+    original_store = base_repo._store
+    query_calls = 0
+
+    class _DeadlineAdvancingStore:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            for quad in original_store.quads_for_pattern(s, p, o, g):
+                # Advance past deadline=1.0 once the first type/label quad is fetched.
+                if p is not None and hasattr(p, "value") and p.value.endswith(("type", "subClassOf", "domain", "label")):
+                    clock.now = 2.0
+                yield quad
+
+        def query(self, sparql: str, **kwargs):
+            nonlocal query_calls
+            query_calls += 1
+            return original_store.query(sparql, **kwargs)
+
+        def __getattr__(self, name: str):
+            return getattr(original_store, name)
+
+    repository = open_semantic_repository(real_store_root, store=_DeadlineAdvancingStore())  # type: ignore[arg-type]
+    try:
+        clock.now = 0.0
+        with pytest.raises(GraphTimeoutError):
+            await repository.get_class_info(COUNTED_CLASS_IRI, deadline=1.0)
+        assert query_calls == 0
+
+        clock.now = 0.0
+        with pytest.raises(GraphTimeoutError):
+            await repository.get_property_info(COUNTED_PROPERTY_IRI, deadline=1.0)
+        assert query_calls == 0
+
+        clock.now = 0.0
+        with pytest.raises(GraphTimeoutError):
+            await repository.get_resource_metadata(COUNTED_PROPERTY_IRI, deadline=1.0)
+    finally:
+        del repository
+        del base_repo
+        gc.collect()

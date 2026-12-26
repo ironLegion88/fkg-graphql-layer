@@ -142,3 +142,51 @@ async def test_graphql_runs_without_graphdb_using_promoted_oxigraph_store(
     assert readiness_data["status"] == "ok"
     assert readiness_data["store_open"] is True
     assert readiness_data["triple_count"] > 0
+
+
+async def test_lifespan_closes_ontology_service_on_shutdown(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    import asyncio
+
+    (tmp_path / "source.ttl").write_text(
+        """
+        @prefix wine: <http://www.w3.org/TR/2003/PR-owl-guide-20031209/wine#> .
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        wine:Wine a owl:Class .
+        """,
+        encoding="utf-8",
+    )
+    (tmp_path / "sources.yaml").write_text(
+        """
+        version: 1
+        sources:
+          - path: source.ttl
+            format: turtle
+            graph: urn:test:asserted
+        reasoning_profile: none
+        """,
+        encoding="utf-8",
+    )
+    store_root = tmp_path / "output"
+    build_store(tmp_path / "sources.yaml", store_root)
+    monkeypatch.setenv("GRAPH_BACKEND", "oxigraph")
+    monkeypatch.setenv("RDF_STORE_PATH", str(store_root))
+
+    closed = False
+    async with app.router.lifespan_context(app):
+        service = app.state.ontology_service
+        original_close = service.close
+
+        async def _spy_close(timeout: float = 5.0) -> None:
+            nonlocal closed
+            closed = True
+            await original_close(timeout=timeout)
+
+        service.close = _spy_close
+        pending_task = asyncio.create_task(asyncio.sleep(10.0))
+        service._in_flight_fills.add(pending_task)
+
+    assert closed is True
+    assert pending_task.cancelled()

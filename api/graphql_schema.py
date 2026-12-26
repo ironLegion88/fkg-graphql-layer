@@ -711,7 +711,10 @@ class Query:
         query: str,
     ) -> list[Entity]:
         with _graphql_error_boundary():
-            entities = await _graph_service(info).search_entities(query)
+            entities = await _graph_service(info).search_entities(
+                query,
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_entity(entity) for entity in entities]
 
     @strawberry.field(deprecation_reason="Use expand_graph instead.")
@@ -721,7 +724,10 @@ class Query:
         id: strawberry.ID,
     ) -> list[Entity]:
         with _graphql_error_boundary():
-            entities = await _graph_service(info).get_neighbors(str(id))
+            entities = await _graph_service(info).get_neighbors(
+                str(id),
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_entity(entity) for entity in entities]
 
     @strawberry.field(deprecation_reason="Use expand_graph instead.")
@@ -731,7 +737,10 @@ class Query:
         id: strawberry.ID,
     ) -> list[GraphRelationship]:
         with _graphql_error_boundary():
-            relationships = await _graph_service(info).get_relationships(str(id))
+            relationships = await _graph_service(info).get_relationships(
+                str(id),
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_relationship(relationship) for relationship in relationships]
 
     @strawberry.field
