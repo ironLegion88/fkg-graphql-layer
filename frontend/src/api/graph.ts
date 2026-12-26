@@ -602,3 +602,22 @@ export async function fetchClassInstances(
   return response.get_class_instances
 }
 
+/** Every GraphQL document the app sends, keyed by operation name, so tests can validate them against the schema. */
+export const graphDocuments = {
+  GetActiveProfile: activeProfileQuery,
+  SearchEntities: searchEntitiesQuery,
+  ExpandGraph: expansionQuery,
+  ListClasses: listClassesQuery,
+  ListProperties: listPropertiesQuery,
+  GetClassInfo: getClassInfoQuery,
+  GetPropertyInfo: getPropertyInfoQuery,
+  GetResourceMetadata: getResourceMetadataQuery,
+  GetExpansionPreview: getExpansionPreviewQuery,
+  AdvancedSearch: advancedSearchQuery,
+  GetBuildStatus: getBuildStatusQuery,
+  FindPath: findPathQuery,
+  CompareEntities: compareEntitiesQuery,
+  GetExplanation: getExplanationQuery,
+  GetOverview: getOverviewQuery,
+  GetClassInstances: getClassInstancesQuery,
+} as const

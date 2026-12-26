@@ -120,5 +120,5 @@ class GraphQLSafetyExtension(SchemaExtension):
         try:
             async with asyncio.timeout(self.timeout_seconds):
                 yield
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise GraphQLError("GraphQL execution timed out", extensions={"code": GraphQLErrorCode.TIMEOUT.value})

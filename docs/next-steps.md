@@ -15,7 +15,7 @@ Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 
 ## 2. Merge policy
 
-Every change reaches `main` through a pull request that is merged on GitHub with a merge commit once CI passes (see "Contributing" in `README.md`). Decision 7 settles whether an independent review of the diff is also required.
+Every change reaches `main` through a pull request that is merged on GitHub with a merge commit once CI passes (see "Contributing" in `README.md`). CI on `main` is a required gate (see decision 7); whether an independent review of the diff is also required remains open.
 
 ## 3. Remediation that needs no decision
 
@@ -23,19 +23,19 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
 
 1. **[Done in slice 2] C3, "Load more":** keep a cursor per entity and filter set so page two is reachable. (Remaining: multi-hop waits on decision 4 below.)
 2. **[Done in slice 2] C13, accessibility:** fix contrast, name the command-palette input, add focus traps to the explanation and session dialogs; fail the axe test on serious violations. (Remaining: moderate `region` landmarks and canvas node keyboard navigation.)
-3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Remaining: consistency and validation reporting and explanations wait on decisions 1 and 2 below.)
+3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Slice 3a: `hermit` builds now record `"consistent"` in the build manifest and the HermiT artefact triple is dropped. Remaining: validation reporting, mapping a failing worker to "inconsistent", and explanations wait on decisions 1 and 2 below.)
 4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
 5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: authentication waits on decision 3 below; rate and size limits and the telemetry operation name remain.)
 6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
 7. **C9 and C14, inert controls and value drift:** wire or remove each dead control; align the property-kind vocabulary between API and UI.
 8. **C4, semantic placeholders:** real kinds, asserted versus inferred types by graph, restrictions, annotations, literal values. Large; plan it separately.
-9. **CI:** add ESLint and the browser tests, widen the branch triggers.
+9. **[Done in slice 3a] CI:** add ESLint and the browser tests, widen the branch triggers.
 10. **[Done in slice 2] Tests that cannot fail:** remove the `try/except: pass` patterns in `tests/test_serialization.py` and `tests/test_parser_security.py`.
 11. **Follow-ups to slice 2,** all small:
-    - Log the original cause when a resolver error becomes `INTERNAL_ERROR`. `_raise_graphql_error` (`api/graphql_schema.py:612-646`) raises `from None`, so the server log loses the traceback.
-    - Choose `INVALID_CURSOR` from the exception type, not by finding "cursor" in the message (`services/graph_service.py:146`).
+    - [Done in slice 3a] Log the original cause when a resolver error becomes `INTERNAL_ERROR`. `_raise_graphql_error` (`api/graphql_schema.py:612-646`) raises `from None`, so the server log loses the traceback.
+    - [Done in slice 3a] Choose `INVALID_CURSOR` from the exception type, not by finding "cursor" in the message (`services/graph_service.py:146`).
     - Record one undo step per preview confirmation. A confirmation that mixes directions pushes one history entry per direction (`frontend/src/App.tsx`, the bucket loop around line 744).
-    - Report the HermiT worker's own error message. Its diagnostics prefer stderr, where owlready2's normal banner hides that message (`ingestion/reasoners/hermit_provider.py:75`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
+    - [Done in slice 3a] Report the HermiT worker's own error message. Its diagnostics preferred stderr, where owlready2's normal banner hid that message (`ingestion/reasoners/hermit_provider.py`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
 
 ## 4. Open decisions
 
@@ -49,7 +49,7 @@ Work that depends on one of these waits until it is decided.
 4. **Where does multi-hop live?** Server-side bounded traversal, or a corrected client loop.
 5. **Sprint 3 (Ontodia prototype):** run its feasibility batch alongside remediation, or wait.
 6. **What counts as the Food ontology for performance gates?** Extend the synthetic fixture, wait for a real ontology, or restate the gates for the small tier. The recipe spike (`docs/spikes/2026-12-07-fkg-recipes.md`) informs this.
-7. **What is the merge gate?** Decide whether green CI on the branch and an independent review of the diff are both required before a merge into `main`.
+7. **What is the merge gate?** **Decided 2026-12-19 for CI:** branch protection on `main` requires the `backend (py3.11)`, `backend (py3.15)`, `frontend-unit`, `frontend-lint`, `frontend-build` and `e2e-real-backend` checks, and applies to administrators; `e2e-chromium` is advisory. Still open: whether an independent review of the diff is also a merge gate.
 
 **Added 2026-11-28**
 
@@ -59,7 +59,7 @@ Work that depends on one of these waits until it is decided.
 11. **Which paper angle?** See section 5.4.
 12. **Lab buy-in and data rights** for the recipe dataset, and authorship with the main repository's authors.
 13. **How the two repositories relate:** linked through the API, or merged. Requirement PNG-001 currently puts Typesense search out of this project's scope.
-14. **Correct `requires-python`** in `pyproject.toml` to 3.11, or change the code to run on 3.10.
+14. **Decided 2026-12-19:** `requires-python >=3.11`, tested on 3.11 and the newest supported version in CI.
 
 ## 5. Long-run objectives
 

@@ -125,8 +125,13 @@ def test_build_store_hermit_promotes_and_materializes_inferred_graph(tmp_path: P
         )
         assert subclass_quads
         assert range_quads
+        assert not list(
+            store.quads_for_pattern(NamedNode("http://inferrences"), None, None, inferred_graph)
+        )
     finally:
         del store
+    metadata = json.loads((Path(result.build_path) / "store-manifest.json").read_text(encoding="utf-8"))
+    assert metadata["consistency"] == "consistent"
 
 
 @pytest.mark.skipif(
