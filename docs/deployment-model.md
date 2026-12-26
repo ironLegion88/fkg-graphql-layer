@@ -32,7 +32,7 @@ For the FastAPI entry point (`main.py`):
 ## Recovery Objectives
 
 - **Recovery Point Objective (RPO)**: Controlled strictly by the ingestion and build cycle. Backups are point-in-time archives (zip/tar) of the immutable build directories. Writing the pointer in a rollback via `lifecycle.py rollback` takes milliseconds; a running API keeps serving the build it opened at startup, so the rollback takes effect once each API process restarts.
-- **Recovery Time Objective (RTO)**: The pointer swap itself (modifying `current.json`) is immediate, but a running API keeps serving the build it opened at startup. Serving another build needs each API process restarted, measured at 1.6-2.8 s per process on the recipe store (`docs/architecture-audit-2026-12-19.md`, section 2.4). If the active build corrupts, an operator can promote a known-good backup at once, and the API serves it after the restart described above.
+- **Recovery Time Objective (RTO)**: The pointer swap itself (modifying `current.json`) is immediate, but a running API keeps serving the build it opened at startup. Serving another build needs each API process restarted, with startup to `/health` measured at 1.6-2.8 s per process on stores of 0.24M to 2.27M triples (`docs/architecture-audit-2026-12-19.md`, section 2.4). If the active build corrupts, an operator can promote a known-good backup at once, and the API serves it after the restart described above.
 
 ## Lifecycle Commands
 
