@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -54,6 +55,8 @@ from services.exceptions import (
     GraphServiceError,
 )
 from services.graph_service import GraphService
+
+logger = logging.getLogger(__name__)
 
 
 class GraphQLContext(TypedDict):
@@ -624,6 +627,8 @@ def _raise_graphql_error(error: Exception) -> NoReturn:
             },
         ) from error
     if isinstance(error, GraphServiceError):
+        if error.code == GraphQLErrorCode.INTERNAL_ERROR:
+            logger.error("Resolver failed", exc_info=error)
         msg = (
             "The graph service is unavailable"
             if error.code == GraphQLErrorCode.INTERNAL_ERROR
@@ -640,6 +645,7 @@ def _raise_graphql_error(error: Exception) -> NoReturn:
             "Invalid request argument",
             extensions={"code": GraphQLErrorCode.INVALID_ARGUMENT.value},
         ) from None
+    logger.error("Resolver failed", exc_info=error)
     raise GraphQLError(
         "The graph service encountered an unexpected error",
         extensions={"code": GraphQLErrorCode.INTERNAL_ERROR.value},
