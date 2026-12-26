@@ -231,6 +231,7 @@ class OntologyService:
                         return existing
                     result = await fill()
                     _check_deadline(deadline)
+                    # A fill that finishes after caller cancellation may still warm the cache.
                     cache[cache_key] = result
                     return result
             except Exception:
