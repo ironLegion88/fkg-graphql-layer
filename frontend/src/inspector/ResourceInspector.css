@@ -38,7 +38,7 @@
   border: 1px solid #c5dad3;
 }
 
-.resource-kind-badge.class {
+.resource-kind-badge.owl_class {
   background: #eef2ff;
   color: #3730a3;
   border-color: #c7d2fe;
@@ -47,17 +47,29 @@
 .resource-kind-badge.object_property,
 .resource-kind-badge.datatype_property,
 .resource-kind-badge.annotation_property,
-.resource-kind-badge.property {
+.resource-kind-badge.rdf_property {
   background: #fdf2f8;
   color: #9d174d;
   border-color: #fbcfe8;
 }
 
-.resource-kind-badge.individual,
 .resource-kind-badge.named_individual {
   background: #ecfdf5;
   color: #065f46;
   border-color: #a7f3d0;
+}
+
+.resource-kind-badge.ontology,
+.resource-kind-badge.datatype {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.resource-kind-badge.unknown {
+  background: #f3f4f6;
+  color: #4b5563;
+  border-color: #d1d5db;
 }
 
 .resource-actions-bar {

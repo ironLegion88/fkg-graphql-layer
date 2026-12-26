@@ -15,6 +15,7 @@ import {
   Database,
 } from 'lucide-react'
 import type { ResourceMetadata } from '../interfaces/models'
+import { isClassKind, isPropertyKind } from './semanticKind'
 import './ResourceInspector.css'
 
 export interface ResourceInspectorProps {
@@ -82,13 +83,8 @@ export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
     }, 1500)
   }
 
-  const isClass =
-    metadata.semantic_kind.toLowerCase() === 'class' ||
-    metadata.asserted_types.some((t) => t.toLowerCase().includes('class'))
-
-  const isProperty =
-    metadata.semantic_kind.toLowerCase().includes('property') ||
-    metadata.asserted_types.some((t) => t.toLowerCase().includes('property'))
+  const isClass = isClassKind(metadata.semantic_kind)
+  const isProperty = isPropertyKind(metadata.semantic_kind)
 
   const imageUri = findImageUri(metadata)
   const displayCompactIri = metadata.compact_iri?.prefix
