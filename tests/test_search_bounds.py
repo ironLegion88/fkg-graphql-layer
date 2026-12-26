@@ -217,6 +217,72 @@ async def test_search_entities_merges_and_orders_across_label_queries(
     assert [entity.id for entity in full] == [aaa.value, bbb.value, ccc.value]
 
 
+async def test_exact_iri_query_binds_subject_position(real_store_root: Path) -> None:
+    repository = open_graph_repository(real_store_root)
+    proxy = _RecordingQueryStore(repository._store)
+    repository._store = proxy  # type: ignore[assignment]
+    target = f"{WINE}Leaf1"
+    try:
+        result = await repository.search(SearchOptions(query=target, limit=10))
+    finally:
+        del repository
+        gc.collect()
+
+    assert [entity.id for entity in result.entities] == [target]
+    assert len(proxy.queries) == 1
+    assert f"<{target}> a ?entityType" in proxy.queries[0]
+    assert "FILTER(?entity = ?exactIri)" not in proxy.queries[0]
+
+
+async def test_urn_and_scheme_exact_iri_and_local_name_rules(tmp_path: Path) -> None:
+    from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, Store
+
+    from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
+
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    region_cls = NamedNode(f"{WINE}Region")
+    rdfs_label = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
+    graph = DefaultGraph()
+
+    urn_node = NamedNode("urn:example:item42")
+    colon_label_node = NamedNode(f"{WINE}ColonLabel")
+    store.add(Quad(urn_node, rdf_type, region_cls, graph))
+    store.add(Quad(urn_node, rdfs_label, Literal("URN Entity"), graph))
+    store.add(Quad(colon_label_node, rdf_type, region_cls, graph))
+    store.add(Quad(colon_label_node, rdfs_label, Literal("Has foo:bar inside"), graph))
+
+    repo = OxigraphGraphRepository(load_wine_profile(), OxigraphSettings(tmp_path), store=store)
+
+    # Exact URN matches itself, never its namespace prefix.
+    exact_urn = await repo.search(SearchOptions(query="urn:example:item42", limit=10))
+    assert [e.id for e in exact_urn.entities] == ["urn:example:item42"]
+
+    upper_urn = await repo.search(SearchOptions(query="URN:example", limit=10))
+    assert upper_urn.total_matches == 0
+
+    ns_urn = await repo.search(SearchOptions(query="urn:example", limit=10))
+    assert ns_urn.total_matches == 0
+
+    # Local name of urn: IRI is after the last colon.
+    ns_part = await repo.search(SearchOptions(query="example", limit=10))
+    assert ns_part.total_matches == 0
+
+    local_part = await repo.search(SearchOptions(query="item42", limit=10))
+    assert [e.id for e in local_part.entities] == ["urn:example:item42"]
+
+    # Uppercase HTTP scheme is treated as exact IRI, not text search.
+    upper_http_node = NamedNode("HTTP://example.org/item")
+    store.add(Quad(upper_http_node, rdf_type, region_cls, graph))
+    store.add(Quad(upper_http_node, rdfs_label, Literal("Upper HTTP"), graph))
+    upper_http = await repo.search(SearchOptions(query="HTTP://example.org/item", limit=10))
+    assert [e.id for e in upper_http.entities] == ["HTTP://example.org/item"]
+
+    # Unknown non-IRI prefix stays a text search.
+    colon_text = await repo.search(SearchOptions(query="foo:bar", limit=10))
+    assert [e.id for e in colon_text.entities] == [colon_label_node.value]
+
+
 async def _collect_pages(repository, query: str, page_size: int) -> list[str]:
     seen: list[str] = []
     offset = 0

@@ -240,12 +240,12 @@ self, entity_id: str) -> GraphEntity | None:
         trimmed = query.strip()
         if not trimmed or any(ch.isspace() for ch in trimmed):
             return None
-        if trimmed.startswith(("http://", "https://")):
-            return trimmed
         if ":" in trimmed:
             prefix, local = trimmed.split(":", 1)
             if prefix in self._profile.prefixes.prefixes and local:
                 return self._profile.prefixes.prefixes[prefix] + local
+        if trimmed.lower().startswith(("http://", "https://", "urn:")):
+            return trimmed
         return None
 
     def _search_label_predicates(self) -> list[str]:
@@ -277,16 +277,15 @@ self, entity_id: str) -> GraphEntity | None:
             except ValueError:
                 return []
             sparql = f"""
-            SELECT DISTINCT ?entity ?exactIri
+            SELECT DISTINCT ?entity
             WHERE {{
               VALUES ?entityType {{ {type_values} }}
-              ?entity a ?entityType .
+              <{exact_node.value}> a ?entityType .
+              BIND(<{exact_node.value}> AS ?entity)
               {desc_filter}
-              FILTER(?entity = ?exactIri)
             }}
-            ORDER BY LCASE(STR(?entity)) STR(?entity)
             """
-            return [(sparql, {Variable("exactIri"): exact_node})]
+            return [(sparql, {})]
 
         label_predicates = self._search_label_predicates()
         first_label, *extra_labels = label_predicates
@@ -303,7 +302,7 @@ self, entity_id: str) -> GraphEntity | None:
                 ?entity {first_label} ?label .
               }}
               FILTER(
-                (CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) && CONTAINS(LCASE(REPLACE(STR(?entity), "^.*[#/]", "")), LCASE(STR(?needle)))) ||
+                (CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) && CONTAINS(LCASE(IF(STRSTARTS(LCASE(STR(?entity)), "urn:"), REPLACE(STR(?entity), "^.*:", ""), REPLACE(STR(?entity), "^.*[#/]", ""))), LCASE(STR(?needle)))) ||
                 (BOUND(?label) && isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
               )
             }}
@@ -1069,5 +1068,7 @@ self, entity_id: str) -> GraphEntity | None:
 
 
 def _iri_local_name(iri: str) -> str:
+    if iri.lower().startswith("urn:"):
+        return iri.rsplit(":", maxsplit=1)[-1]
     local_name = iri.rsplit("#", maxsplit=1)[-1]
     return local_name if local_name != iri else iri.rstrip("/").rsplit("/", maxsplit=1)[-1]
