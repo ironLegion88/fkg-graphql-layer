@@ -309,6 +309,7 @@ class AnnotationType:
     predicate_iri: str
     value: str
     language: str | None = None
+    datatype: str | None = None
 
 
 def _to_api_compact_iri(compact_iri: CompactIRI | None) -> CompactIRIType | None:
@@ -335,12 +336,15 @@ def _to_api_annotation(annotation: Annotation) -> AnnotationType:
     val = annotation.value
     if isinstance(val, TypedValue):
         str_val = val.lexical_form
+        datatype_iri = val.datatype_iri
     else:
         str_val = str(val)
+        datatype_iri = None
     return AnnotationType(
         predicate_iri=annotation.predicate_iri,
         value=str_val,
         language=annotation.language,
+        datatype=datatype_iri,
     )
 
 
