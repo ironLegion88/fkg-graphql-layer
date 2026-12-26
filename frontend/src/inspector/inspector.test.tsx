@@ -404,11 +404,40 @@ describe('Semantic Inspector Components', () => {
         { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '  https://example.org/leading-space', language: null },
         { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '\u0001javascript:alert(1)', language: null },
         { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'java\tscript:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'http:/evil.example/path', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'http://good.example@evil.example/path', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/\u202egpj.exe', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/\u200bpath', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: `https://example.org/${'a'.repeat(2030)}`, language: null },
       ],
     }
     const html = renderToString(<ResourceInspector metadata={unsafeMeta} />)
     expect(html).not.toContain('<img')
     expect(html).not.toContain('<a ')
+  })
+
+  it('ResourceInspector renders normalized safeUrl as both href and link text', () => {
+    const idnMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'https://münchen.de/straße',
+          language: null,
+        },
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'HtTpS://example.org/mixed',
+          language: null,
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={idnMeta} />)
+    expect(html).toContain('href="https://xn--mnchen-3ya.de/stra%C3%9Fe"')
+    expect(html).toContain('>https://xn--mnchen-3ya.de/stra%C3%9Fe</a>')
+    expect(html).toContain('href="https://example.org/mixed"')
+    expect(html).toContain('>https://example.org/mixed</a>')
+    expect(html).not.toContain('href="HtTpS://example.org/mixed"')
   })
 
   it('ResourceInspector renders sourceUrl ending in .jpg as a safe link, not an image', () => {
@@ -455,6 +484,13 @@ describe('Semantic Inspector Components', () => {
     )
     expect(safeExternalUrl('http://example.org/a')).toBe('http://example.org/a')
     expect(safeExternalUrl('HtTpS://example.org/mixed')).toBe('https://example.org/mixed')
+    expect(safeExternalUrl('https://münchen.de/straße')).toBe(
+      'https://xn--mnchen-3ya.de/stra%C3%9Fe',
+    )
+    expect(safeExternalUrl('https://example.org/@chef')).toBe('https://example.org/@chef')
+    const maxLenUrl = `https://example.org/${'a'.repeat(2048 - 'https://example.org/'.length)}`
+    expect(maxLenUrl.length).toBe(2048)
+    expect(safeExternalUrl(maxLenUrl)).toBe(maxLenUrl)
 
     for (const bad of [
       '',
@@ -466,6 +502,17 @@ describe('Semantic Inspector Components', () => {
       'DaTa:image/png;base64,AAAA',
       'vbscript:msgbox(1)',
       'ftp://example.org/file',
+      'http:/evil.example/path',
+      'http:evil.example/path',
+      'http:///evil.example/path',
+      'http:\\\\evil.example/path',
+      'http://',
+      'https://?query=1',
+      'https://#frag',
+      'http://good.example@evil.example/path',
+      'https://good.example:pass@evil.example/',
+      'http://@evil.example/path',
+      'http://:@evil.example/path',
       ' https://example.org/leading-space',
       '\thttps://example.org/leading-tab',
       '  javascript:alert(1)',
@@ -474,6 +521,14 @@ describe('Semantic Inspector Components', () => {
       '\u0001javascript:alert(1)',
       'java\tscript:alert(1)',
       'https://example.org/del\u007f',
+      'https://example.org/\u0085nel',
+      'https://example.org/\u200bzwsp',
+      'https://example.org/\u202egpj.exe',
+      'https://example.org/\u2066bidi\u2069',
+      'https://example.org/\u061calm',
+      'https://example.org/\u2060wj',
+      'https://example.org/\ufeffbom',
+      `https://example.org/${'a'.repeat(2049 - 'https://example.org/'.length)}`,
       'not a url',
     ]) {
       expect(safeExternalUrl(bad)).toBeNull()

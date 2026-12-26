@@ -33,10 +33,22 @@ function localName(iri: string): string {
   return iri
 }
 
-function hasControlChars(value: string): boolean {
+const MAX_EXTERNAL_URL_LENGTH = 2048
+const HTTP_SCHEME_PREFIX_RE = /^https?:\/\//i
+
+function hasForbiddenUrlChars(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i)
-    if (code <= 0x1f || code === 0x7f) {
+    if (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x061c ||
+      (code >= 0x200b && code <= 0x200f) ||
+      (code >= 0x202a && code <= 0x202e) ||
+      code === 0x2060 ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      code === 0xfeff
+    ) {
       return true
     }
   }
@@ -44,12 +56,29 @@ function hasControlChars(value: string): boolean {
 }
 
 export function safeExternalUrl(raw: string): string | null {
-  if (raw.length === 0 || raw.trim() !== raw || hasControlChars(raw)) {
+  if (
+    raw.length === 0 ||
+    raw.length > MAX_EXTERNAL_URL_LENGTH ||
+    raw.trim() !== raw ||
+    hasForbiddenUrlChars(raw) ||
+    !HTTP_SCHEME_PREFIX_RE.test(raw)
+  ) {
+    return null
+  }
+  const afterScheme = raw.replace(HTTP_SCHEME_PREFIX_RE, '')
+  const authorityEnd = afterScheme.search(/[/\\?#]/)
+  const authority = authorityEnd >= 0 ? afterScheme.slice(0, authorityEnd) : afterScheme
+  if (authority.length === 0 || authority.includes('@') || /\s/.test(authority)) {
     return null
   }
   try {
     const parsed = new URL(raw)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      parsed.hostname.length > 0 &&
+      parsed.username === '' &&
+      parsed.password === ''
+    ) {
       return parsed.href
     }
   } catch {

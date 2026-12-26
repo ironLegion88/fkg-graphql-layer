@@ -303,7 +303,7 @@ export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          {ann.value}
+                          {safeUrl}
                         </a>
                       ) : (
                         ann.value
