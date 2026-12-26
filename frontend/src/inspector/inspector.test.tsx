@@ -8,6 +8,13 @@ import { isTraversablePredicate } from './propertyUtils'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import { InspectorPanel } from './InspectorPanel'
+import {
+  findImageUri,
+  formatDatatype,
+  isClassKind,
+  isPropertyKind,
+  safeExternalUrl,
+} from './semanticKind'
 import type {
   ResourceMetadata,
   ClassInfo,
@@ -35,7 +42,7 @@ describe('Semantic Inspector Components', () => {
       prefix: 'wine',
       local_name: 'ChateauMargaux',
     },
-    semantic_kind: 'Wine',
+    semantic_kind: 'NAMED_INDIVIDUAL',
     asserted_types: ['http://example.org/wine#Bordeaux'],
     inferred_types: ['http://example.org/wine#Wine', 'http://example.org/wine#RedWine'],
     labels: [
@@ -430,5 +437,99 @@ describe('Semantic Inspector Components', () => {
     const html = renderToString(<ResourceInspector metadata={emptyProvMeta} />)
     expect(html).toContain('No source graph recorded')
     expect(html).not.toContain('Default store graph')
+  })
+
+  it('semanticKind helpers enforce exact kinds, safe URLs, image predicates, and compact datatypes', () => {
+    expect(isClassKind('OWL_CLASS')).toBe(true)
+    expect(isClassKind('owl_class')).toBe(false)
+    expect(isClassKind('NAMED_INDIVIDUAL')).toBe(false)
+    expect(isClassKind(undefined)).toBe(false)
+
+    expect(isPropertyKind('OBJECT_PROPERTY')).toBe(true)
+    expect(isPropertyKind('DATATYPE_PROPERTY')).toBe(true)
+    expect(isPropertyKind('ANNOTATION_PROPERTY')).toBe(false)
+    expect(isPropertyKind('RDF_PROPERTY')).toBe(false)
+
+    expect(safeExternalUrl('https://example.org/recipes/test-sprout-bowl')).toBe(
+      'https://example.org/recipes/test-sprout-bowl',
+    )
+    expect(safeExternalUrl('http://example.org/a')).toBe('http://example.org/a')
+    expect(safeExternalUrl('HtTpS://example.org/mixed')).toBe('https://example.org/mixed')
+
+    for (const bad of [
+      '',
+      'javascript:alert(1)',
+      'JaVaScRiPt:alert(1)',
+      'javascript:alert(1)//x.png',
+      'data:text/html,<script>alert(1)</script>',
+      'data:image/svg+xml,<svg/>',
+      'DaTa:image/png;base64,AAAA',
+      'vbscript:msgbox(1)',
+      'ftp://example.org/file',
+      ' https://example.org/leading-space',
+      '\thttps://example.org/leading-tab',
+      '  javascript:alert(1)',
+      'https://example.org/\nnewline',
+      '\u0000https://example.org/nul',
+      '\u0001javascript:alert(1)',
+      'java\tscript:alert(1)',
+      'https://example.org/del\u007f',
+      'not a url',
+    ]) {
+      expect(safeExternalUrl(bad)).toBeNull()
+    }
+
+    const imgMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'javascript:alert(1)//x.png', language: null },
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/thumbnail', value: 'data:image/svg+xml,<svg/>', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/photo.jpg', language: null },
+        { predicate_iri: 'http://example.org/sourceImageUrl', value: 'https://example.org/photo.png', language: null },
+      ],
+    }
+    expect(findImageUri(imgMeta)).toBeNull()
+    expect(
+      findImageUri({
+        ...mockResourceMetadata,
+        annotations: [
+          { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'https://example.org/margaux.jpg', language: null },
+        ],
+      }),
+    ).toBe('https://example.org/margaux.jpg')
+
+    expect(formatDatatype('http://www.w3.org/2001/XMLSchema#integer')).toBe('xsd:integer')
+    expect(formatDatatype('http://www.w3.org/2001/XMLSchema#string')).toBe('xsd:string')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', null)).toBe('rdf:langString')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', 'hi')).toBeNull()
+    expect(formatDatatype('http://example.org/custom#unit')).toBe('unit')
+    expect(formatDatatype(null)).toBeNull()
+    expect(formatDatatype(undefined)).toBeNull()
+  })
+
+  it('ResourceInspector renders datatype chips, hides redundant rdf:langString, and tags rows', () => {
+    const typedMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#prepTimeMinutes',
+          value: '15',
+          language: null,
+          datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+        },
+        {
+          predicate_iri: 'http://www.w3.org/2004/02/skos/core#altLabel',
+          value: 'अंकुरित दाल',
+          language: 'hi',
+          datatype: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString',
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={typedMeta} />)
+    expect(html).toContain('data-testid="annotation-row"')
+    expect(html).toContain('data-predicate="https://fkg-india.org/ontology/recipes#prepTimeMinutes"')
+    expect(html).toContain('xsd:integer')
+    expect(html).toContain('@<!-- -->hi')
+    expect(html).not.toContain('rdf:langString')
   })
 })

@@ -15,7 +15,13 @@ import {
   Database,
 } from 'lucide-react'
 import type { ResourceMetadata } from '../interfaces/models'
-import { isClassKind, isPropertyKind } from './semanticKind'
+import {
+  findImageUri,
+  formatDatatype,
+  isClassKind,
+  isPropertyKind,
+  safeExternalUrl,
+} from './semanticKind'
 import './ResourceInspector.css'
 
 export interface ResourceInspectorProps {
@@ -41,27 +47,6 @@ function compactIri(iri: string): string {
     // fallback
   }
   return iri
-}
-
-function findImageUri(metadata: ResourceMetadata): string | null {
-  for (const ann of metadata.annotations) {
-    const pred = ann.predicate_iri.toLowerCase()
-    const val = ann.value.toLowerCase()
-    if (
-      pred.includes('depiction') ||
-      pred.includes('image') ||
-      pred.includes('thumbnail') ||
-      pred.includes('logo') ||
-      val.endsWith('.jpg') ||
-      val.endsWith('.jpeg') ||
-      val.endsWith('.png') ||
-      val.endsWith('.svg') ||
-      val.endsWith('.webp')
-    ) {
-      return ann.value
-    }
-  }
-  return null
 }
 
 export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
@@ -298,17 +283,49 @@ export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
           </span>
           <table className="annotations-table" aria-label="Annotations table">
             <tbody>
-              {metadata.annotations.map((ann, idx) => (
-                <tr key={`${ann.predicate_iri}-${idx}`}>
-                  <td className="annotation-key" title={ann.predicate_iri}>
-                    {compactIri(ann.predicate_iri)}
-                  </td>
-                  <td className="annotation-val">
-                    {ann.value}
-                    {ann.language && <span className="lang-tag" style={{ marginLeft: 6 }}>@{ann.language}</span>}
-                  </td>
-                </tr>
-              ))}
+              {metadata.annotations.map((ann, idx) => {
+                const safeUrl = safeExternalUrl(ann.value)
+                const datatypeLabel = formatDatatype(ann.datatype, ann.language)
+                return (
+                  <tr
+                    key={`${ann.predicate_iri}-${idx}`}
+                    data-testid="annotation-row"
+                    data-predicate={ann.predicate_iri}
+                  >
+                    <td className="annotation-key" title={ann.predicate_iri}>
+                      {compactIri(ann.predicate_iri)}
+                    </td>
+                    <td className="annotation-val">
+                      {safeUrl ? (
+                        <a
+                          className="annotation-link"
+                          href={safeUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {ann.value}
+                        </a>
+                      ) : (
+                        ann.value
+                      )}
+                      {ann.language && (
+                        <span className="lang-tag" style={{ marginLeft: 6 }}>
+                          @{ann.language}
+                        </span>
+                      )}
+                      {datatypeLabel && (
+                        <span
+                          className="datatype-chip"
+                          data-testid="annotation-datatype"
+                          title={ann.datatype ?? undefined}
+                        >
+                          {datatypeLabel}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -334,7 +351,7 @@ export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
             </span>
           ))}
           {metadata.source_graphs.length === 0 && !metadata.build_id && (
-            <span className="empty-muted-text">Default store graph</span>
+            <span className="empty-muted-text">No source graph recorded</span>
           )}
         </div>
       </div>

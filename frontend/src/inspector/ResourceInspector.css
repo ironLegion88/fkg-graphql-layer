@@ -313,6 +313,29 @@
   word-break: break-word;
 }
 
+.annotation-link {
+  color: #1d635c;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.annotation-link:hover {
+  color: #134e48;
+}
+
+.datatype-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f0;
+  border: 1px solid #dbe1d8;
+  color: #354e49;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 /* Badges row for graphs and builds */
 .meta-chips-row {
   display: flex;
