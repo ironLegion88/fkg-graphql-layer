@@ -547,6 +547,69 @@ async def test_get_relationships_stops_collecting_at_edge_limit(
     assert f"{WINE}locatedIn" not in queried_predicates
 
 
+async def test_get_relationships_skips_unhydratable_before_edge_limit(
+    tmp_path: Path,
+) -> None:
+    from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, Store
+
+    from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
+
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    rdfs_label = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
+    region_cls = NamedNode(f"{WINE}Region")
+    adj_pred = NamedNode(f"{WINE}adjacentRegion")
+    loc_pred = NamedNode(f"{WINE}locatedIn")
+    prod_pred = NamedNode(f"{WINE}producesWine")
+    graph = DefaultGraph()
+
+    hub = NamedNode(f"{WINE}Hub")
+    store.add(Quad(hub, rdf_type, region_cls, graph))
+    store.add(Quad(hub, rdfs_label, Literal("Hub"), graph))
+    for i in range(5):
+        untyped = NamedNode(f"{WINE}Untyped{i}")
+        store.add(Quad(hub, adj_pred, untyped, graph))
+    for i in range(5):
+        target = NamedNode(f"{WINE}Valid{i}")
+        store.add(Quad(target, rdf_type, region_cls, graph))
+        store.add(Quad(target, rdfs_label, Literal(f"Valid {i}"), graph))
+        store.add(Quad(hub, loc_pred, target, graph))
+    extra = NamedNode(f"{WINE}Extra")
+    store.add(Quad(extra, rdf_type, region_cls, graph))
+    store.add(Quad(hub, prod_pred, extra, graph))
+
+    queried_predicates: list[str] = []
+
+    class _PredicateSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if p is not None and hasattr(p, "value"):
+                queried_predicates.append(p.value)
+            return store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(store, name)
+
+    repo = OxigraphGraphRepository(
+        load_wine_profile(),
+        OxigraphSettings(tmp_path),
+        store=_PredicateSpy(),  # type: ignore[arg-type]
+    )
+    rels = repo._get_relationships(
+        hub.value,
+        TraversalOptions(
+            relations=("adjacentRegion", "locatedIn", "producesWine"),
+            edge_limit=5,
+        ),
+        apply_limit=True,
+    )
+
+    assert len(rels) == 5
+    assert all(rel.relation == "locatedIn" for rel in rels)
+    assert f"{WINE}adjacentRegion" in queried_predicates
+    assert f"{WINE}locatedIn" in queried_predicates
+    assert f"{WINE}producesWine" not in queried_predicates
+
+
 async def test_graphql_compare_exposes_shared_neighbor_totals(
     real_graph_repository,
     real_semantic_repository,

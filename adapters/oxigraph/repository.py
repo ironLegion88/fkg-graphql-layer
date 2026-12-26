@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -502,17 +502,16 @@ self, entity_id: str) -> GraphEntity | None:
             groups=tuple(groups),
         )
 
-    def _collect_relationship_keys(
+    def _iter_relationship_keys(
         self,
         entity_id: str,
         options: TraversalOptions,
         *,
-        apply_limit: bool = True,
         deadline: float | None = None,
-    ) -> list[tuple[str, str, str, str, str, bool]]:
+    ) -> Iterator[tuple[str, str, str, str, str, bool]]:
         entity_node = _parse_named_node(entity_id)
         relation_names = options.relations or self._profile.predicates.traversable_predicates
-        raw_keys: dict[tuple[str, str, str, str], tuple[str, str, str, str, str, bool]] = {}
+        seen: set[tuple[str, str, str, str]] = set()
 
         for relation_name in relation_names:
             predicate_iri = self._resolve_iri(relation_name)
@@ -532,10 +531,10 @@ self, entity_id: str) -> GraphEntity | None:
                     )
                     is_inferred = quad.graph_name == INFERRED_GRAPH
                     key = (entity_id, quad.object.value, relation_name, graph_name)
-                    raw_keys.setdefault(
-                        key,
-                        (entity_id, quad.object.value, relation_name, graph_name, predicate_iri, is_inferred),
-                    )
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    yield (entity_id, quad.object.value, relation_name, graph_name, predicate_iri, is_inferred)
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, predicate, entity_node, None):
                     if deadline is not None and time.monotonic() > deadline:
@@ -551,13 +550,25 @@ self, entity_id: str) -> GraphEntity | None:
                     )
                     is_inferred = quad.graph_name == INFERRED_GRAPH
                     key = (quad.subject.value, entity_id, relation_name, graph_name)
-                    raw_keys.setdefault(
-                        key,
-                        (quad.subject.value, entity_id, relation_name, graph_name, predicate_iri, is_inferred),
-                    )
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    yield (quad.subject.value, entity_id, relation_name, graph_name, predicate_iri, is_inferred)
+
+    def _collect_relationship_keys(
+        self,
+        entity_id: str,
+        options: TraversalOptions,
+        *,
+        apply_limit: bool = True,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, str, str, bool]]:
+        raw_keys: list[tuple[str, str, str, str, str, bool]] = []
+        for entry in self._iter_relationship_keys(entity_id, options, deadline=deadline):
+            raw_keys.append(entry)
             if apply_limit and len(raw_keys) >= options.edge_limit:
                 break
-        return list(raw_keys.values())
+        return raw_keys
 
     def _build_relationship(
         self,
@@ -608,12 +619,6 @@ self, entity_id: str) -> GraphEntity | None:
         apply_limit: bool = True,
         deadline: float | None = None,
     ) -> list[GraphRelationship]:
-        raw_keys = self._collect_relationship_keys(
-            entity_id,
-            options,
-            apply_limit=apply_limit,
-            deadline=deadline,
-        )
         entity_cache: dict[str, GraphEntity | None] = {}
         predicate_label_cache: dict[str, str] = {}
         relationships: list[GraphRelationship] = []
@@ -630,7 +635,11 @@ self, entity_id: str) -> GraphEntity | None:
             source_graph,
             predicate_iri,
             is_inferred,
-        ) in raw_keys:
+        ) in self._iter_relationship_keys(
+            entity_id,
+            options,
+            deadline=deadline,
+        ):
             if deadline is not None and time.monotonic() > deadline:
                 raise TimeoutError("Traversal timed out")
             source = entity(source_iri)
