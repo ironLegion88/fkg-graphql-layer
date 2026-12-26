@@ -23,6 +23,7 @@ from domain.models import (
     GraphPath,
     GraphPathStep,
     GraphRelationship,
+    PageInfo,
     PathOptions,
     PathResult,
     PathStatus,
@@ -34,7 +35,11 @@ from domain.models import (
     TraversalOptions,
 )
 from domain.ontology_profile import OntologyPackage
-from domain.traversal import paginate_relationships
+from domain.traversal import (
+    InvalidCursorValue,
+    decode_cursor_offset,
+    encode_cursor,
+)
 from services.exceptions import (
     GraphBackendError,
     GraphServiceError,
@@ -437,55 +442,21 @@ self, entity_id: str) -> GraphEntity | None:
             groups=tuple(groups),
         )
 
-    def _get_relationships(
+    def _has_outgoing_quads(self, entity_id: str) -> bool:
+        entity_node = _parse_named_node(entity_id)
+        return any(self._store.quads_for_pattern(entity_node, None, None, None))
+
+    def _collect_relationship_keys(
         self,
         entity_id: str,
         options: TraversalOptions,
         *,
         apply_limit: bool = True,
         deadline: float | None = None,
-    ) -> list[GraphRelationship]:
+    ) -> list[tuple[str, str, str, str, str, bool]]:
         entity_node = _parse_named_node(entity_id)
         relation_names = options.relations or self._profile.predicates.traversable_predicates
-        entity_cache: dict[str, GraphEntity | None] = {}
-        relationships: dict[tuple[str, str, str], GraphRelationship] = {}
-
-        def entity(iri: str) -> GraphEntity | None:
-            if iri not in entity_cache:
-                entity_cache[iri] = self._get_entity(iri)
-            return entity_cache[iri]
-
-        def create_relationship(source, target, relation_name, predicate_iri, quad):
-            graph_name = quad.graph_name.value if hasattr(quad.graph_name, "value") else "default"
-            is_inferred = quad.graph_name == INFERRED_GRAPH
-            
-            hasher = hashlib.sha256()
-            hasher.update(source.id.encode("utf-8"))
-            hasher.update(predicate_iri.encode("utf-8"))
-            hasher.update(target.id.encode("utf-8"))
-            hasher.update(graph_name.encode("utf-8"))
-            rel_id = hasher.hexdigest()[:16]
-            
-            compact = None
-            for prefix, uri in self._profile.prefixes.prefixes.items():
-                if predicate_iri.startswith(uri):
-                    compact = f"{prefix}:{predicate_iri[len(uri):]}"
-                    break
-            if not compact and predicate_iri.startswith(self._profile.prefixes.base_iri):
-                compact = predicate_iri[len(self._profile.prefixes.base_iri):]
-
-            return GraphRelationship(
-                source=source,
-                target=target,
-                relation=relation_name,
-                relationship_id=rel_id,
-                predicate_iri=predicate_iri,
-                predicate_compact_iri=compact,
-                predicate_label=self._label_for(NamedNode(predicate_iri)),
-                is_inferred=is_inferred,
-                source_graph=graph_name,
-                explanation_handle=None
-            )
+        raw_keys: dict[tuple[str, str, str, str], tuple[str, str, str, str, str, bool]] = {}
 
         for relation_name in relation_names:
             predicate_iri = self._resolve_iri(relation_name)
@@ -498,13 +469,17 @@ self, entity_id: str) -> GraphEntity | None:
                         continue
                     if not isinstance(quad.object, NamedNode):
                         continue
-                    source = entity(entity_id)
-                    target = entity(quad.object.value)
-                    if source is not None and target is not None:
-                        relationship = create_relationship(source, target, relation_name, predicate_iri, quad)
-                        relationships.setdefault(
-                            (source.id, target.id, relation_name, relationship.source_graph), relationship
-                        )
+                    graph_name = (
+                        quad.graph_name.value
+                        if hasattr(quad.graph_name, "value")
+                        else "default"
+                    )
+                    is_inferred = quad.graph_name == INFERRED_GRAPH
+                    key = (entity_id, quad.object.value, relation_name, graph_name)
+                    raw_keys.setdefault(
+                        key,
+                        (entity_id, quad.object.value, relation_name, graph_name, predicate_iri, is_inferred),
+                    )
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, predicate, entity_node, None):
                     if deadline is not None and time.monotonic() > deadline:
@@ -513,17 +488,113 @@ self, entity_id: str) -> GraphEntity | None:
                         continue
                     if not isinstance(quad.subject, NamedNode):
                         continue
-                    source = entity(quad.subject.value)
-                    target = entity(entity_id)
-                    if source is not None and target is not None:
-                        relationship = create_relationship(source, target, relation_name, predicate_iri, quad)
-                        relationships.setdefault(
-                            (source.id, target.id, relation_name, relationship.source_graph), relationship
-                        )
+                    graph_name = (
+                        quad.graph_name.value
+                        if hasattr(quad.graph_name, "value")
+                        else "default"
+                    )
+                    is_inferred = quad.graph_name == INFERRED_GRAPH
+                    key = (quad.subject.value, entity_id, relation_name, graph_name)
+                    raw_keys.setdefault(
+                        key,
+                        (quad.subject.value, entity_id, relation_name, graph_name, predicate_iri, is_inferred),
+                    )
+            if apply_limit and len(raw_keys) >= options.edge_limit:
+                break
+        return list(raw_keys.values())
+
+    def _build_relationship(
+        self,
+        source: GraphEntity,
+        target: GraphEntity,
+        relation_name: str,
+        predicate_iri: str,
+        source_graph: str,
+        is_inferred: bool,
+        predicate_label_cache: dict[str, str],
+    ) -> GraphRelationship:
+        hasher = hashlib.sha256()
+        hasher.update(source.id.encode("utf-8"))
+        hasher.update(predicate_iri.encode("utf-8"))
+        hasher.update(target.id.encode("utf-8"))
+        hasher.update(source_graph.encode("utf-8"))
+        rel_id = hasher.hexdigest()[:16]
+
+        compact = None
+        for prefix, uri in self._profile.prefixes.prefixes.items():
+            if predicate_iri.startswith(uri):
+                compact = f"{prefix}:{predicate_iri[len(uri):]}"
+                break
+        if not compact and predicate_iri.startswith(self._profile.prefixes.base_iri):
+            compact = predicate_iri[len(self._profile.prefixes.base_iri):]
+
+        if predicate_iri not in predicate_label_cache:
+            predicate_label_cache[predicate_iri] = self._label_for(NamedNode(predicate_iri))
+
+        return GraphRelationship(
+            source=source,
+            target=target,
+            relation=relation_name,
+            relationship_id=rel_id,
+            predicate_iri=predicate_iri,
+            predicate_compact_iri=compact,
+            predicate_label=predicate_label_cache[predicate_iri],
+            is_inferred=is_inferred,
+            source_graph=source_graph,
+            explanation_handle=None,
+        )
+
+    def _get_relationships(
+        self,
+        entity_id: str,
+        options: TraversalOptions,
+        *,
+        apply_limit: bool = True,
+        deadline: float | None = None,
+    ) -> list[GraphRelationship]:
+        raw_keys = self._collect_relationship_keys(
+            entity_id,
+            options,
+            apply_limit=False,
+            deadline=deadline,
+        )
+        entity_cache: dict[str, GraphEntity | None] = {}
+        predicate_label_cache: dict[str, str] = {}
+        relationships: list[GraphRelationship] = []
+
+        def entity(iri: str) -> GraphEntity | None:
+            if iri not in entity_cache:
+                entity_cache[iri] = self._get_entity(iri)
+            return entity_cache[iri]
+
+        for (
+            source_iri,
+            target_iri,
+            relation_name,
+            source_graph,
+            predicate_iri,
+            is_inferred,
+        ) in raw_keys:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            source = entity(source_iri)
+            target = entity(target_iri)
+            if source is None or target is None:
+                continue
+            relationships.append(
+                self._build_relationship(
+                    source,
+                    target,
+                    relation_name,
+                    predicate_iri,
+                    source_graph,
+                    is_inferred,
+                    predicate_label_cache,
+                )
+            )
             if apply_limit and len(relationships) >= options.edge_limit:
                 break
-        values = list(relationships.values())
-        return values[: options.edge_limit] if apply_limit else values
+        return relationships
 
     def _expand_graph(
         self,
@@ -531,16 +602,119 @@ self, entity_id: str) -> GraphEntity | None:
         options: TraversalOptions,
         deadline: float | None = None,
     ) -> GraphExpansion:
+        if options.node_limit <= 0 or options.edge_limit <= 0:
+            raise ValueError("Traversal node and edge limits must be positive")
         center = self._get_entity(entity_id)
         if center is None:
             raise ValueError(f"No graph entity exists with id '{entity_id}'")
-        relationships = self._get_relationships(
+
+        raw_keys = self._collect_relationship_keys(
             entity_id,
             options,
             apply_limit=False,
             deadline=deadline,
         )
-        return paginate_relationships(center, relationships, options)
+        # Match paginate_relationships deduplication (last graph wins for a triple)
+        # and ordering by (relation, source_id, target_id) without hydrating first.
+        deduped = {
+            (source_iri, target_iri, relation_name): (
+                source_iri,
+                target_iri,
+                relation_name,
+                source_graph,
+                predicate_iri,
+                is_inferred,
+            )
+            for source_iri, target_iri, relation_name, source_graph, predicate_iri, is_inferred in raw_keys
+            if source_iri == entity_id or target_iri == entity_id
+        }
+        ordered = sorted(
+            deduped.values(),
+            key=lambda item: (item[2], item[0], item[1]),
+        )
+
+        offset = decode_cursor_offset(entity_id, options)
+        if offset > len(ordered):
+            raise InvalidCursorValue("Graph cursor points beyond the available relationships")
+
+        entity_cache: dict[str, GraphEntity | None] = {entity_id: center}
+        predicate_label_cache: dict[str, str] = {}
+
+        def resolve_entity(iri: str) -> GraphEntity | None:
+            if iri not in entity_cache:
+                if not self._has_outgoing_quads(iri):
+                    entity_cache[iri] = None
+                else:
+                    entity_cache[iri] = self._get_entity(iri)
+            return entity_cache[iri]
+
+        def hydrate(
+            item: tuple[str, str, str, str, str, bool],
+        ) -> GraphRelationship | None:
+            source_iri, target_iri, relation_name, source_graph, predicate_iri, is_inferred = item
+            source = resolve_entity(source_iri)
+            target = resolve_entity(target_iri)
+            if source is None or target is None:
+                return None
+            return self._build_relationship(
+                source,
+                target,
+                relation_name,
+                predicate_iri,
+                source_graph,
+                is_inferred,
+                predicate_label_cache,
+            )
+
+        page_relationships: list[GraphRelationship] = []
+        page_nodes: dict[str, GraphEntity] = {}
+        next_offset = offset
+        while next_offset < len(ordered) and len(page_relationships) < options.edge_limit:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            item = ordered[next_offset]
+            source_iri, target_iri = item[0], item[1]
+            neighbor_iri = target_iri if source_iri == entity_id else source_iri
+            if (
+                neighbor_iri != entity_id
+                and neighbor_iri not in page_nodes
+                and len(page_nodes) >= options.node_limit
+            ):
+                break
+            relationship = hydrate(item)
+            next_offset += 1
+            if relationship is None:
+                continue
+            if neighbor_iri != entity_id and neighbor_iri not in page_nodes:
+                page_nodes[neighbor_iri] = (
+                    relationship.target if source_iri == entity_id else relationship.source
+                )
+            page_relationships.append(relationship)
+
+        # Confirm a hydratable row actually remains before reporting truncation,
+        # and point the cursor straight at that row so trailing unhydratable
+        # neighbors never produce an empty follow-up page.
+        lookahead = next_offset
+        truncated = False
+        while lookahead < len(ordered):
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            if hydrate(ordered[lookahead]) is not None:
+                truncated = True
+                break
+            lookahead += 1
+
+        return GraphExpansion(
+            center=center,
+            nodes=tuple(page_nodes.values()),
+            relationships=tuple(page_relationships),
+            page_info=PageInfo(
+                truncated=truncated,
+                next_cursor=(
+                    encode_cursor(entity_id, options, lookahead) if truncated else None
+                ),
+            ),
+        )
 
 
     def _find_shortest_path(
