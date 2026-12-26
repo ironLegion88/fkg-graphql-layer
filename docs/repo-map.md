@@ -25,7 +25,7 @@ graphql_layer/
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
 ├── tests/                  pytest (270 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 213, Playwright 32 mocked + 36 real-backend)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 214, Playwright 32 mocked + 36 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -181,7 +181,7 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | `navigation/LanguageSelector.tsx` | 50 | Language dropdown |
 | `inspector/InspectorPanel.tsx` | 392 | Right panel: tabs and data fetching for the five inspectors; exact semantic-kind tab routing (`OBJECT_PROPERTY`/`DATATYPE_PROPERTY` only for Property auto-activation) |
 | `inspector/ResourceInspector.tsx` | 368 | Resource tab: safe `http:`/`https:` links, compact datatype chips (hiding `rdf:langString` when `@lang` is shown), image-predicate-gated depictions, outgoing graph provenance, and traversal controls |
-| `inspector/semanticKind.ts` | 95 | Pure helpers: `isClassKind`, `isPropertyKind`, `safeExternalUrl`, `isImagePredicate`, `findImageUri`, `formatDatatype` |
+| `inspector/semanticKind.ts` | 126 | Pure helpers: `isClassKind`, `isPropertyKind`, `safeExternalUrl`, `isImagePredicate`, `findImageUri`, `formatDatatype` |
 | `inspector/ClassInspector.tsx` | 391 | Class tab |
 | `inspector/PropertyInspector.tsx` | 316 | Property tab |
 | `inspector/ProvenancePanel.tsx` | 248 | Provenance tab and the "Why?" button |
@@ -304,16 +304,16 @@ Counts are collected test items (270 in total), so parametrised cases count sepa
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node, inconsistent, and invented recipe-shaped (`recipe_sample.ttl`) cases.
 
-### Frontend unit tests (vitest, 213 tests in 20 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 214 tests in 20 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts` with 21 tests, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 
 `src/api/contract.test.ts` checks every document exported as `graphDocuments` from `src/api/graph.ts` against `docs/schema.graphql` and executes it against the mock responses in `src/testing/mockGraphQL.ts`, which `e2e/fixtures/mockApi.ts` also serves to the `chromium` project. A passing run says the mocks match the SDL; it says nothing about the backend.
 
-### Browser tests (`frontend/e2e/`, Playwright, 51 tests across 2 projects)
+### Browser tests (`frontend/e2e/`, Playwright, 68 tests across 2 projects)
 
 - `chromium` project (`32` tests in 10 specs): every spec calls `setupMockGraphQL` from `e2e/fixtures/mockApi.ts`, which answers all `**/graphql` requests with canned Food-flavoured data (`playwright.config.ts` starts only the Vite dev server).
-- `real-backend` project (`19` tests in 6 specs under `e2e/real-backend/`): `e2e/real-backend/fixtures/realServer.ts` (Wine via `config/rdf-sources.yaml`, tested in `workflow-state.spec.ts`, `status-and-paths.spec.ts`, `accessibility.spec.ts`, `semantic-metadata-wine.spec.ts`), `e2e/real-backend/fixtures/foodServer.ts` (Food via `fixtures/food_ontology.owl`, tested in `load-more-food.spec.ts`), and `e2e/real-backend/fixtures/recipeServer.ts` (`tests/fixtures/recipe_sample.ttl` with `config/fkg-spike-profile.yaml`, tested in `recipe-inspector.spec.ts`) build stores in `os.tmpdir()` scratch directories and start real Uvicorn + Vite servers with zero API mocking.
+- `real-backend` project (`36` tests in 9 specs under `e2e/real-backend/`): `e2e/real-backend/fixtures/realServer.ts` (Wine via `config/rdf-sources.yaml`, tested in `accessibility.spec.ts`, `controls.spec.ts`, `semantic-metadata-wine.spec.ts`, `session-links.spec.ts`, `status-and-paths.spec.ts`, `workflow-state.spec.ts`), `e2e/real-backend/fixtures/foodServer.ts` (Food via `fixtures/food_ontology.owl`, tested in `load-more-food.spec.ts`, `preview-subset-food.spec.ts`), and `e2e/real-backend/fixtures/recipeServer.ts` (`tests/fixtures/recipe_sample.ttl` with `config/fkg-spike-profile.yaml`, tested in `recipe-inspector.spec.ts`) build stores in `os.tmpdir()` scratch directories and start real Uvicorn + Vite servers with zero API mocking.
 
 ---
 

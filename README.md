@@ -16,7 +16,7 @@ An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprin
 - Multi-hop traversal (`C3`) is not yet fixed.
 - `get_resource_metadata` now derives `semantic_kind` from `rdf:type` quads (showing one kind for multi-kind resources while `asserted_types` retains all non-inferred types), splits `asserted_types` and `inferred_types` by named graph (`urn:fkg:graph:inferred` vs non-inferred graphs, preserving overlap), resolves labels and descriptions from profile predicates with `label_languages` preference, returns literal annotations with `language` and nullable `datatype` (plus safe normalized values internally), and reports outgoing `source_graphs` and normalized `build_id`. Remaining `C4` items include class restrictions, transitive hierarchy/closure splitting, `aliases`, `get_class_instances` entity `kind`, `get_active_profile` predicate metadata, `PropertyInfo.property_kind` for annotation, RDF, characteristic-only object (`owl:SymmetricProperty`, `owl:TransitiveProperty`, etc.), and `owl:FunctionalProperty` properties, and the "Why?" explanation endpoint (`get_explanation` is a stub returning unavailable). Non-DL profiles (`none`, `rdfs-wine-parity`) report `"unknown"` consistency and validation status; `hermit` builds record `"consistent"` when HermiT completes.
 - There is no authentication (`C8`).
-- Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`16` tests) tests against real temporary Wine and Food stores and API.
+- Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`36` tests) tests against real temporary Wine, Food, and recipe-fixture stores and API.
 - Search matches labels, alternate labels, local names, and exact compact or full IRIs (no substring matching on full IRIs). Page sizes, list lengths, and query lengths are validated against profile limits, deadlines are enforced across traversal, comparison, search, and schema-browsing calls, `compare` returns a bounded sample of shared neighbours with total/truncated metadata, and the five legacy Wine-era query fields (`get_wine`, `search_entities`, `get_neighbors`, `get_relationships`, `expand`) are deprecated.
 
 Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
@@ -131,22 +131,22 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 265 tests
+.\.venv\Scripts\python.exe -m pytest          # 270 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 191 unit tests (vitest)
+npm test                                      # 214 unit tests (vitest)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests
-npx playwright test --project=real-backend    # 16 real-backend Wine and Food browser tests
-npx playwright test                           # 48 browser tests across both projects
+npx playwright test --project=real-backend    # 36 real-backend Wine, Food, and recipe browser tests
+npx playwright test                           # 68 browser tests across both projects
 ```
 
 What the tests do and do not cover:
 
 - The `chromium` browser project (`32` tests) replaces the API with canned responses (`frontend/e2e/fixtures/mockApi.ts`). It does not start or call the backend.
-- The `real-backend` browser project (`16` tests under `frontend/e2e/real-backend/`) builds the Wine and Food ontologies into OS temp directories and runs the real FastAPI + Vite servers without mocking API responses.
+- The `real-backend` browser project (`36` tests under `frontend/e2e/real-backend/`) builds the Wine, Food, and recipe-fixture ontologies into OS temp directories and runs the real FastAPI + Vite servers without mocking API responses.
 - The frontend unit tests render components to static markup. They do not click, type or run effects (except pure state/session/helper unit tests).
 - CI (`.github/workflows/ci.yml`) runs ruff and pytest on two Python versions (including the schema snapshot test and the HermiT tests), the unit tests (including `frontend/src/api/contract.test.ts`, which validates every GraphQL document against `docs/schema.graphql`), ESLint, the build, and both browser projects. The checks other than `e2e-chromium` are required on `main`; `e2e-chromium` is advisory.
 - Recipe metadata tests in CI use the invented `tests/fixtures/recipe_sample.ttl` fixture (verified for TBox parity against `scripts/convert_fkg_recipes.py`); checking against a local `.data/fkg-spike/` build remains manual.
