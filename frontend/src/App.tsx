@@ -74,10 +74,10 @@ import {
   getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
-  isGraphMutationAction,
   mergeExpansion as mergeGraphExpansion,
   planPreviewExpansion,
   relationshipsForEntity,
+  shouldClearPendingCompatibility,
   type ConfirmedEntityFilters,
   type ExpansionFilterOptions,
   type ExpansionRecord,
@@ -109,8 +109,10 @@ function App() {
   const pendingDeepLinkRef = useRef<DeepLinkState | null>(null)
   const pendingRestoredSessionRef = useRef<ExplorerSession | null>(null)
   const dispatch = useCallback((action: GraphWorkspaceAction) => {
-    if (isGraphMutationAction(action)) {
+    if (shouldClearPendingCompatibility(action)) {
       autoSaveSuspendedRef.current = false
+      pendingDeepLinkRef.current = null
+      pendingRestoredSessionRef.current = null
     }
     rawDispatch(action)
   }, [])

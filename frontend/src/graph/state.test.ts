@@ -23,6 +23,7 @@ import {
   relationshipKey,
   relationshipsForEntity,
   removeNode,
+  shouldClearPendingCompatibility,
   undoExpansion,
 } from './state'
 
@@ -1162,6 +1163,35 @@ describe('bounded graph state', () => {
       expect(isGraphMutationAction({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
       expect(isGraphMutationAction({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)
       expect(isGraphMutationAction({ type: 'RESET_GRAPH' })).toBe(true)
+
+      const dummySession: ExplorerSession = {
+        version: '1.0.0',
+        profile_id: 'fkg-wine',
+        build_id: 'b1',
+        created_at: '2026-12-07T00:00:00.000Z',
+        updated_at: '2026-12-07T00:00:00.000Z',
+        entities: { [a.id]: a },
+        relationships: {},
+        selected_id: a.id,
+        pinned_nodes: [],
+        layout_name: 'breadthfirst',
+        direction: 'BOTH',
+        include_inferred: true,
+      }
+      expect(
+        shouldClearPendingCompatibility({ type: 'RESTORE_SESSION', session: dummySession, source: 'auto' }),
+      ).toBe(false)
+      expect(
+        shouldClearPendingCompatibility({ type: 'RESTORE_SESSION', session: dummySession, source: 'manual' }),
+      ).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'SELECT_EXISTING_ENTITY', id: a.id })).toBe(false)
+      expect(shouldClearPendingCompatibility({ type: 'RESTORE_DEEP_LINK', entities: {}, preferredSelectedId: null })).toBe(false)
+      expect(shouldClearPendingCompatibility({ type: 'UNDO' })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'REDO' })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'BEGIN_INSPECT_ENTITY', entity: a, requestId: 1 })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'RESET_GRAPH' })).toBe(true)
     })
 
     it('plans subset confirmations and continues confirmed cursors until exhausted or removed', () => {

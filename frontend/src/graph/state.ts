@@ -338,6 +338,12 @@ export function isGraphMutationAction(action: GraphWorkspaceAction): boolean {
   return GRAPH_MUTATION_ACTIONS.has(action.type)
 }
 
+export function shouldClearPendingCompatibility(action: GraphWorkspaceAction): boolean {
+  if (!isGraphMutationAction(action)) return false
+  if (action.type === 'RESTORE_SESSION' && action.source === 'auto') return false
+  return true
+}
+
 export const initialUndoRedoStack: UndoRedoStack = {
   undoStack: [],
   redoStack: [],
