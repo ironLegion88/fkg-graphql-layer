@@ -1,0 +1,231 @@
+"""Concurrency, deadline-interruption, and aggregate-parity tests for OntologyService."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from pathlib import Path
+
+import pytest
+from pyoxigraph import DefaultGraph, NamedNode, Quad, Store
+
+from adapters.oxigraph import OxigraphSettings
+from adapters.oxigraph.semantic_repository import OxigraphSemanticRepository
+from domain.ontology_profile import load_ontology_profile
+from domain.semantic_models import ClassInfo, CompactIRI, PropertyInfo, ResourceMetadata
+from services.exceptions import GraphTimeoutError
+from services.ontology_service import OntologyService
+
+
+def _make_class(iri: str, count: int) -> ClassInfo:
+    local = iri.rsplit("#", maxsplit=1)[-1]
+    return ClassInfo(
+        iri=iri,
+        compact_iri=CompactIRI(full_iri=iri, prefix="vin", local_name=local, namespace="http://ex/#"),
+        label=local,
+        direct_parents=(),
+        all_ancestors=(),
+        direct_children=(),
+        all_descendants=(),
+        equivalent_classes=(),
+        disjoint_classes=(),
+        instance_count=count,
+        annotations=(),
+        restrictions=(),
+    )
+
+
+def _make_property(iri: str, usage: int) -> PropertyInfo:
+    local = iri.rsplit("#", maxsplit=1)[-1]
+    return PropertyInfo(
+        iri=iri,
+        compact_iri=CompactIRI(full_iri=iri, prefix="vin", local_name=local, namespace="http://ex/#"),
+        label=local,
+        property_kind="OBJECT_PROPERTY",
+        domains=(),
+        ranges=(),
+        inverse_of=None,
+        equivalent_properties=(),
+        sub_properties=(),
+        super_properties=(),
+        characteristics=(),
+        usage_count=usage,
+        annotations=(),
+    )
+
+
+class _FakeSemanticRepository:
+    def __init__(self) -> None:
+        self.class_calls = 0
+        self.property_calls = 0
+        self.edge_calls = 0
+        self.fail_next_classes_timeout = False
+        self.fail_next_properties_timeout = False
+        self.fail_next_edges_timeout = False
+        self.delay_seconds = 0.0
+        self.classes = [
+            _make_class("http://ex/#B", 3),
+            _make_class("http://ex/#A", 5),
+        ]
+        self.properties = [
+            _make_property("http://ex/#p2", 2),
+            _make_property("http://ex/#p1", 4),
+        ]
+        self.edges = [("http://ex/#A", "http://ex/#B", "http://ex/#rel", 2)]
+
+    async def get_resource_metadata(self, iri: str, deadline: float | None = None) -> ResourceMetadata | None:
+        return None
+
+    async def get_class_info(self, class_iri: str, deadline: float | None = None) -> ClassInfo | None:
+        return None
+
+    async def get_property_info(self, property_iri: str, deadline: float | None = None) -> PropertyInfo | None:
+        return None
+
+    async def list_classes(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[ClassInfo]:
+        self.class_calls += 1
+        if self.delay_seconds:
+            await asyncio.sleep(self.delay_seconds)
+        if self.fail_next_classes_timeout:
+            self.fail_next_classes_timeout = False
+            raise GraphTimeoutError("timed out")
+        return list(self.classes[offset : offset + limit])
+
+    async def list_properties(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[PropertyInfo]:
+        self.property_calls += 1
+        if self.delay_seconds:
+            await asyncio.sleep(self.delay_seconds)
+        if self.fail_next_properties_timeout:
+            self.fail_next_properties_timeout = False
+            raise GraphTimeoutError("timed out")
+        return list(self.properties[offset : offset + limit])
+
+    async def get_class_instances(
+        self,
+        class_iri: str,
+        limit: int = 50,
+        deadline: float | None = None,
+    ) -> list[ResourceMetadata]:
+        return []
+
+    async def get_inter_class_edges(
+        self,
+        class_iris: set[str],
+        limit: int = 500,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, int]]:
+        self.edge_calls += 1
+        if self.delay_seconds:
+            await asyncio.sleep(self.delay_seconds)
+        if self.fail_next_edges_timeout:
+            self.fail_next_edges_timeout = False
+            raise GraphTimeoutError("timed out")
+        return list(self.edges[:limit])
+
+
+async def test_deadline_interrupted_cache_fill_leaves_cache_empty() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    fake = _FakeSemanticRepository()
+    service = OntologyService(fake, profile, build_id="build-1")
+
+    fake.fail_next_classes_timeout = True
+    with pytest.raises(GraphTimeoutError):
+        await service.list_classes(limit=10, offset=0)
+    assert "build-1" not in service._classes_cache
+
+    fake.fail_next_properties_timeout = True
+    with pytest.raises(GraphTimeoutError):
+        await service.list_properties(limit=10, offset=0)
+    assert "build-1" not in service._properties_cache
+
+    fake.fail_next_edges_timeout = True
+    with pytest.raises(GraphTimeoutError):
+        await service.get_overview()
+    assert "build-1" not in service._overview_cache
+
+    overview = await service.get_overview()
+    assert overview.total_instances == 8
+    assert overview.total_relationships == 2
+    assert "build-1" in service._overview_cache
+
+
+async def test_concurrent_first_requests_fill_cache_once_and_match() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    fake = _FakeSemanticRepository()
+    fake.delay_seconds = 0.02
+    service = OntologyService(fake, profile, build_id="build-concurrent")
+
+    classes_results = await asyncio.gather(
+        *(service.list_classes(limit=10, offset=0) for _ in range(8))
+    )
+    overview_results = await asyncio.gather(
+        *(service.get_overview() for _ in range(8))
+    )
+    properties_results = await asyncio.gather(
+        *(service.list_properties(limit=10, offset=0) for _ in range(8))
+    )
+
+    assert fake.class_calls == 1
+    assert fake.edge_calls == 1
+    assert fake.property_calls == 1
+    for result in classes_results:
+        assert [c.iri for c in result] == ["http://ex/#A", "http://ex/#B"]
+    for result in properties_results:
+        assert [p.iri for p in result] == ["http://ex/#p1", "http://ex/#p2"]
+    for result in overview_results:
+        assert result.total_instances == 8
+        assert result.total_relationships == 2
+
+
+async def test_expired_deadline_rejected_even_when_cache_is_warm() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    fake = _FakeSemanticRepository()
+    service = OntologyService(fake, profile, build_id="build-warm")
+
+    await service.get_overview()
+    with pytest.raises(GraphTimeoutError):
+        await service.get_overview(deadline=time.monotonic() - 1.0)
+
+
+async def test_aggregate_counts_match_per_quad_counts_across_graphs(tmp_path: Path) -> None:
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    cls = NamedNode("http://ex/#Widget")
+    inst1 = NamedNode("http://ex/#w1")
+    inst2 = NamedNode("http://ex/#w2")
+    prop = NamedNode("http://ex/#linksTo")
+    asserted = NamedNode("urn:fkg:graph:asserted")
+    inferred = NamedNode("urn:fkg:graph:inferred")
+
+    store.add(Quad(inst1, rdf_type, cls, asserted))
+    store.add(Quad(inst1, rdf_type, cls, inferred))
+    store.add(Quad(inst2, rdf_type, cls, DefaultGraph()))
+    store.add(Quad(inst1, prop, inst2, asserted))
+    store.add(Quad(inst1, prop, inst2, inferred))
+    store.add(Quad(inst2, prop, inst1, DefaultGraph()))
+
+    expected_class_count = sum(1 for _ in store.quads_for_pattern(None, rdf_type, cls, None))
+    expected_prop_count = sum(1 for _ in store.quads_for_pattern(None, prop, None, None))
+    assert expected_class_count == 3
+    assert expected_prop_count == 3
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    settings = OxigraphSettings(tmp_path, ("en", "ANY"))
+    repo = OxigraphSemanticRepository(profile, settings, store)
+
+    class_info = await repo.get_class_info(cls.value)
+    prop_info = await repo.get_property_info(prop.value)
+    assert class_info is not None
+    assert prop_info is not None
+    assert class_info.instance_count == expected_class_count
+    assert prop_info.usage_count == expected_prop_count
