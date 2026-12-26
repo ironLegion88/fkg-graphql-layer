@@ -396,3 +396,96 @@ async def test_overview_resolves_category_colors_without_private_repo_access() -
     assert len(overview.clusters) == 1
     assert overview.clusters[0].class_iri == wine_iri
     assert overview.clusters[0].color == wine_color
+
+
+async def test_same_tick_cancel_and_failure_retrieves_exception() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    ev = asyncio.Event()
+
+    class _SyncBoomRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            await ev.wait()
+            raise RuntimeError("sync boom")
+
+    service = OntologyService(_SyncBoomRepo(), profile, build_id="build-same-tick")
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, object]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    try:
+        task = asyncio.create_task(service.list_classes(limit=10, offset=0))
+        await asyncio.sleep(0)
+        ev.set()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2.0)
+
+        await asyncio.sleep(0.05)
+        import gc
+
+        gc.collect()
+        await asyncio.sleep(0.01)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert "build-same-tick" not in service._classes_cache
+    assert not unhandled, unhandled
+
+
+def test_concurrent_calls_across_two_event_loops_do_not_deadlock() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_load() -> list[ClassInfo]:
+        started.set()
+        release.wait(timeout=2.0)
+        return [_make_class("http://ex/#A", 1)]
+
+    class _SlowRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return await asyncio.to_thread(slow_load)
+
+    service = OntologyService(_SlowRepo(), profile, build_id="build-two-loops")
+    results: dict[str, object] = {}
+
+    def run_loop(name: str) -> None:
+        async def body() -> list[ClassInfo]:
+            return await asyncio.wait_for(service.list_classes(limit=10), timeout=2.0)
+
+        try:
+            results[name] = asyncio.run(body())
+        except Exception as exc:
+            results[name] = exc
+
+    t1 = threading.Thread(target=run_loop, args=("loop1",))
+    t2 = threading.Thread(target=run_loop, args=("loop2",))
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    try:
+        # Let loop2 enter while loop1 still holds its lock.
+        threading.Event().wait(0.05)
+    finally:
+        release.set()
+    t1.join(timeout=3.0)
+    t2.join(timeout=3.0)
+
+    assert not t1.is_alive()
+    assert not t2.is_alive()
+    assert isinstance(results["loop1"], list)
+    assert isinstance(results["loop2"], list)
+    assert [c.iri for c in results["loop1"]] == ["http://ex/#A"]
+    assert [c.iri for c in results["loop2"]] == ["http://ex/#A"]

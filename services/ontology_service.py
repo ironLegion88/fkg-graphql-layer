@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import weakref
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TypeVar
@@ -72,10 +73,23 @@ class OntologyService:
         self._properties_cache: dict[str, tuple[PropertyInfo, ...]] = {}
         self._overview_cache: dict[str, OverviewResult] = {}
 
-        self._classes_lock = asyncio.Lock()
-        self._properties_lock = asyncio.Lock()
-        self._overview_lock = asyncio.Lock()
+        self._loop_locks: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop,
+            dict[str, asyncio.Lock],
+        ] = weakref.WeakKeyDictionary()
         self._in_flight_fills: set[asyncio.Task[object]] = set()
+
+    def _lock_for(self, slot: str) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        locks = self._loop_locks.get(loop)
+        if locks is None:
+            locks = {}
+            self._loop_locks[loop] = locks
+        lock = locks.get(slot)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[slot] = lock
+        return lock
 
     async def get_resource_metadata(
         self,
@@ -176,7 +190,7 @@ class OntologyService:
     async def _get_cached_or_fill(
         self,
         cache: dict[str, _T],
-        lock: asyncio.Lock,
+        slot: str,
         cache_key: str,
         fill: Callable[[], Awaitable[_T]],
         *,
@@ -187,6 +201,7 @@ class OntologyService:
         if cached is not None:
             return cached
 
+        lock = self._lock_for(slot)
         abandoned = False
 
         async def _locked_fill() -> _T | None:
@@ -201,8 +216,7 @@ class OntologyService:
                     cache[cache_key] = result
                     return result
             except Exception:
-                # Caller was cancelled while the worker thread kept running;
-                # swallow so asyncio.shield does not log an unhandled error.
+                # Swallow failures after cancellation so shield does not log them.
                 if abandoned:
                     return None
                 raise
@@ -216,6 +230,9 @@ class OntologyService:
             result = await asyncio.shield(task)
         except asyncio.CancelledError:
             abandoned = True
+            task.add_done_callback(
+                lambda done: None if done.cancelled() else done.exception()
+            )
             raise
         if result is None:
             raise RuntimeError("Cache fill returned no result")
@@ -231,7 +248,7 @@ class OntologyService:
 
         return await self._get_cached_or_fill(
             self._overview_cache,
-            self._overview_lock,
+            "overview",
             self._build_id,
             lambda: self._build_overview(deadline=deadline),
             deadline=deadline,
@@ -264,7 +281,7 @@ class OntologyService:
 
         return await self._get_cached_or_fill(
             self._classes_cache,
-            self._classes_lock,
+            "classes",
             self._build_id,
             _load,
             deadline=deadline,
@@ -297,7 +314,7 @@ class OntologyService:
 
         return await self._get_cached_or_fill(
             self._properties_cache,
-            self._properties_lock,
+            "properties",
             self._build_id,
             _load,
             deadline=deadline,
