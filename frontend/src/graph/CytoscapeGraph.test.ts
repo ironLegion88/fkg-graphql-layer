@@ -59,6 +59,11 @@ describe('Cytoscape Graph Styling (GE-002, RC-001, RC-002)', () => {
       const ontologyClassEntity = createEntity('wine:RegionClass', 'OntologyClass', 'Region')
       const style2 = getNodeStyling(ontologyClassEntity)
       expect(style2.shape).toBe('diamond')
+
+      const owlClassEntity = createEntity('wine:GrapeClass', 'OWL_CLASS', 'Grape')
+      const style3 = getNodeStyling(owlClassEntity)
+      expect(style3.shape).toBe('diamond')
+      expect(style3.color).toBe('#3b82f6')
     })
 
     it('maps properties to rectangle shape', () => {

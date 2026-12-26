@@ -485,16 +485,37 @@ class OxigraphSemanticRepository:
         if not is_class:
             return None
 
-        parents = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_SUBCLASS_OF, None, None) if isinstance(q.object, NamedNode)]
-        children = [q.subject.value for q in self._store.quads_for_pattern(None, RDFS_SUBCLASS_OF, node, None) if isinstance(q.subject, NamedNode)]
-        equivalents = [q.object.value for q in self._store.quads_for_pattern(node, OWL_EQUIVALENT_CLASS, None, None) if isinstance(q.object, NamedNode)]
-        equivalents.extend([q.subject.value for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_CLASS, node, None) if isinstance(q.subject, NamedNode)])
-        disjoints = [q.object.value for q in self._store.quads_for_pattern(node, OWL_DISJOINT_WITH, None, None) if isinstance(q.object, NamedNode)]
-        
+        parents: list[str] = []
+        for q in self._store.quads_for_pattern(node, RDFS_SUBCLASS_OF, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                parents.append(q.object.value)
+        children: list[str] = []
+        for q in self._store.quads_for_pattern(None, RDFS_SUBCLASS_OF, node, None):
+            self._check_deadline(deadline)
+            if isinstance(q.subject, NamedNode):
+                children.append(q.subject.value)
+        equivalents: list[str] = []
+        for q in self._store.quads_for_pattern(node, OWL_EQUIVALENT_CLASS, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                equivalents.append(q.object.value)
+        for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_CLASS, node, None):
+            self._check_deadline(deadline)
+            if isinstance(q.subject, NamedNode):
+                equivalents.append(q.subject.value)
+        disjoints: list[str] = []
+        for q in self._store.quads_for_pattern(node, OWL_DISJOINT_WITH, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                disjoints.append(q.object.value)
+
+        self._check_deadline(deadline)
         instances = self._count_class_instances(node)
-        
+
         label = _iri_local_name(class_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
+            self._check_deadline(deadline)
             if isinstance(q.object, Literal):
                 label = q.object.value
                 break
@@ -522,22 +543,52 @@ class OxigraphSemanticRepository:
         self._check_deadline(deadline)
         node = _parse_named_node(property_iri)
         # Check if property
-        types = [q.object.value for q in self._store.quads_for_pattern(node, RDF_TYPE, None, None) if isinstance(q.object, NamedNode)]
+        types: list[str] = []
+        for q in self._store.quads_for_pattern(node, RDF_TYPE, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                types.append(q.object.value)
         if not any("Property" in t for t in types) and not any(self._store.quads_for_pattern(None, node, None, None)):
             return None
 
-        domains = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_DOMAIN, None, None) if isinstance(q.object, NamedNode)]
-        ranges = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_RANGE, None, None) if isinstance(q.object, NamedNode)]
+        domains: list[str] = []
+        for q in self._store.quads_for_pattern(node, RDFS_DOMAIN, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                domains.append(q.object.value)
+        ranges: list[str] = []
+        for q in self._store.quads_for_pattern(node, RDFS_RANGE, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                ranges.append(q.object.value)
+        self._check_deadline(deadline)
         inverse_of = next((q.object.value for q in self._store.quads_for_pattern(node, OWL_INVERSE_OF, None, None) if isinstance(q.object, NamedNode)), None)
-        equivalents = [q.object.value for q in self._store.quads_for_pattern(node, OWL_EQUIVALENT_PROPERTY, None, None) if isinstance(q.object, NamedNode)]
-        equivalents.extend([q.subject.value for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_PROPERTY, node, None) if isinstance(q.subject, NamedNode)])
-        parents = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_SUBPROPERTY_OF, None, None) if isinstance(q.object, NamedNode)]
-        children = [q.subject.value for q in self._store.quads_for_pattern(None, RDFS_SUBPROPERTY_OF, node, None) if isinstance(q.subject, NamedNode)]
-        
+        equivalents: list[str] = []
+        for q in self._store.quads_for_pattern(node, OWL_EQUIVALENT_PROPERTY, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                equivalents.append(q.object.value)
+        for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_PROPERTY, node, None):
+            self._check_deadline(deadline)
+            if isinstance(q.subject, NamedNode):
+                equivalents.append(q.subject.value)
+        parents: list[str] = []
+        for q in self._store.quads_for_pattern(node, RDFS_SUBPROPERTY_OF, None, None):
+            self._check_deadline(deadline)
+            if isinstance(q.object, NamedNode):
+                parents.append(q.object.value)
+        children: list[str] = []
+        for q in self._store.quads_for_pattern(None, RDFS_SUBPROPERTY_OF, node, None):
+            self._check_deadline(deadline)
+            if isinstance(q.subject, NamedNode):
+                children.append(q.subject.value)
+
+        self._check_deadline(deadline)
         usage_count = self._count_property_usages(node)
-        
+
         label = _iri_local_name(property_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
+            self._check_deadline(deadline)
             if isinstance(q.object, Literal):
                 label = q.object.value
                 break

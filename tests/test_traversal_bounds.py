@@ -80,11 +80,15 @@ async def test_expand_graph_hydrates_lazily_and_caches_predicate_labels(
     original_get_entity = real_graph_repository._get_entity
     original_label_for = real_graph_repository._label_for
     entity_calls: list[str] = []
+    hydrated_calls: list[str] = []
     label_calls: list[str] = []
 
     def counting_get_entity(entity_id: str):
         entity_calls.append(entity_id)
-        return original_get_entity(entity_id)
+        entity = original_get_entity(entity_id)
+        if entity is not None:
+            hydrated_calls.append(entity_id)
+        return entity
 
     def counting_label_for(node):
         label_calls.append(node.value)
@@ -100,7 +104,9 @@ async def test_expand_graph_hydrates_lazily_and_caches_predicate_labels(
 
     assert len(expansion.nodes) == 5
     assert len(expansion.relationships) == 5
-    assert len(entity_calls) <= 7
+    # Hub + 5 returned neighbors + 1 lookahead (leading unhydratable probes excluded).
+    assert len(hydrated_calls) <= 7
+    assert len(entity_calls) == len(set(entity_calls))
     per_predicate = Counter(label_calls)
     assert all(count <= 1 for count in per_predicate.values()), per_predicate
 
@@ -276,6 +282,115 @@ async def test_graphql_legacy_expand_honors_expired_deadline(
     assert _error_code(result) == "TIMEOUT"
 
 
+async def test_graphql_legacy_search_entities_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredSearchEntities($q: String!) {
+          search_entities(query: $q) {
+            id
+          }
+        }
+        """,
+        variable_values={"q": "leaf"},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_legacy_missing_entity_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    context = {
+        "graph_service": service,
+        "semantic_repository": real_semantic_repository,
+        "role": "operator",
+        "deadline": time.monotonic() - 1.0,
+    }
+    neighbors = await schema.execute(
+        """
+        query ExpiredMissingNeighbors($id: ID!) {
+          get_neighbors(id: $id) { id }
+        }
+        """,
+        variable_values={"id": "http://example.org/missing"},
+        context_value=context,
+    )
+    relationships = await schema.execute(
+        """
+        query ExpiredMissingRelationships($id: ID!) {
+          get_relationships(id: $id) { relation }
+        }
+        """,
+        variable_values={"id": "http://example.org/missing"},
+        context_value=context,
+    )
+
+    assert _error_code(neighbors) == "TIMEOUT"
+    assert _error_code(relationships) == "TIMEOUT"
+
+
+async def test_graphql_legacy_get_neighbors_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredNeighbors($id: ID!) {
+          get_neighbors(id: $id) {
+            id
+          }
+        }
+        """,
+        variable_values={"id": HUB_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
+async def test_graphql_legacy_get_relationships_honors_expired_deadline(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query ExpiredRelationships($id: ID!) {
+          get_relationships(id: $id) {
+            relation
+          }
+        }
+        """,
+        variable_values={"id": HUB_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+            "deadline": time.monotonic() - 1.0,
+        },
+    )
+
+    assert _error_code(result) == "TIMEOUT"
+
+
 async def test_graphql_get_class_instances_honors_expired_deadline(
     real_graph_repository,
     real_semantic_repository,
@@ -347,6 +462,20 @@ async def test_compare_entities_returns_exact_sorted_results(
     )
 
 
+async def test_get_expansion_preview_honors_expired_deadline(
+    real_graph_repository,
+) -> None:
+    import pytest
+
+    from services.exceptions import GraphTimeoutError
+
+    with pytest.raises(GraphTimeoutError):
+        await real_graph_repository.get_expansion_preview(
+            HUB_IRI,
+            deadline=time.monotonic() - 1.0,
+        )
+
+
 async def test_compare_entities_samples_and_reports_truncation(
     real_store_root: Path,
 ) -> None:
@@ -366,6 +495,153 @@ async def test_compare_entities_samples_and_reports_truncation(
     )[:3]
     assert result.shared_neighbors_total == 10
     assert result.shared_neighbors_truncated is True
+
+
+async def test_compare_entities_exact_sample_limit_is_not_truncated(
+    real_store_root: Path,
+) -> None:
+    base_profile = load_wine_profile()
+    limits = base_profile.limits.model_copy(update={"compare_sample": 10})
+    profile = base_profile.model_copy(update={"limits": limits})
+    repository = open_graph_repository(real_store_root, profile)
+    try:
+        result = await repository.compare_entities(COMP_A_IRI, COMP_B_IRI)
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(result.shared_neighbors) == 10
+    assert result.shared_neighbors_total == 10
+    assert result.shared_neighbors_truncated is False
+
+
+async def test_expand_graph_reads_each_neighbor_once(
+    real_store_root: Path,
+) -> None:
+    repository = open_graph_repository(real_store_root)
+    original_store = repository._store
+    neighbor_scans: Counter[str] = Counter()
+
+    class _ScanSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if s is not None and p is None and o is None and g is None and hasattr(s, "value"):
+                neighbor_scans[s.value] += 1
+            return original_store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(original_store, name)
+
+    repository._store = _ScanSpy()  # type: ignore[assignment]
+    try:
+        expansion = await repository.expand_graph(
+            HUB_IRI,
+            TraversalOptions(node_limit=3, edge_limit=3),
+        )
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(expansion.nodes) == 3
+    for node in expansion.nodes:
+        assert neighbor_scans[node.id] == 1, (node.id, neighbor_scans[node.id])
+
+
+async def test_get_relationships_stops_collecting_at_edge_limit(
+    real_store_root: Path,
+) -> None:
+    repository = open_graph_repository(real_store_root)
+    original_store = repository._store
+    queried_predicates: list[str] = []
+
+    class _PredicateSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if p is not None and hasattr(p, "value"):
+                queried_predicates.append(p.value)
+            return original_store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(original_store, name)
+
+    repository._store = _PredicateSpy()  # type: ignore[assignment]
+    try:
+        rels = repository._get_relationships(
+            HUB_IRI,
+            TraversalOptions(
+                relations=("adjacentRegion", "locatedIn"),
+                edge_limit=5,
+            ),
+            apply_limit=True,
+        )
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(rels) == 5
+    assert f"{WINE}adjacentRegion" in queried_predicates
+    assert f"{WINE}locatedIn" not in queried_predicates
+
+
+async def test_get_relationships_skips_unhydratable_before_edge_limit(
+    tmp_path: Path,
+) -> None:
+    from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, Store
+
+    from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
+
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    rdfs_label = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
+    region_cls = NamedNode(f"{WINE}Region")
+    adj_pred = NamedNode(f"{WINE}adjacentRegion")
+    loc_pred = NamedNode(f"{WINE}locatedIn")
+    prod_pred = NamedNode(f"{WINE}producesWine")
+    graph = DefaultGraph()
+
+    hub = NamedNode(f"{WINE}Hub")
+    store.add(Quad(hub, rdf_type, region_cls, graph))
+    store.add(Quad(hub, rdfs_label, Literal("Hub"), graph))
+    for i in range(5):
+        untyped = NamedNode(f"{WINE}Untyped{i}")
+        store.add(Quad(hub, adj_pred, untyped, graph))
+    for i in range(5):
+        target = NamedNode(f"{WINE}Valid{i}")
+        store.add(Quad(target, rdf_type, region_cls, graph))
+        store.add(Quad(target, rdfs_label, Literal(f"Valid {i}"), graph))
+        store.add(Quad(hub, loc_pred, target, graph))
+    extra = NamedNode(f"{WINE}Extra")
+    store.add(Quad(extra, rdf_type, region_cls, graph))
+    store.add(Quad(hub, prod_pred, extra, graph))
+
+    queried_predicates: list[str] = []
+
+    class _PredicateSpy:
+        def quads_for_pattern(self, s=None, p=None, o=None, g=None):
+            if p is not None and hasattr(p, "value"):
+                queried_predicates.append(p.value)
+            return store.quads_for_pattern(s, p, o, g)
+
+        def __getattr__(self, name: str):
+            return getattr(store, name)
+
+    repo = OxigraphGraphRepository(
+        load_wine_profile(),
+        OxigraphSettings(tmp_path),
+        store=_PredicateSpy(),  # type: ignore[arg-type]
+    )
+    rels = repo._get_relationships(
+        hub.value,
+        TraversalOptions(
+            relations=("adjacentRegion", "locatedIn", "producesWine"),
+            edge_limit=5,
+        ),
+        apply_limit=True,
+    )
+
+    assert len(rels) == 5
+    assert all(rel.relation == "locatedIn" for rel in rels)
+    assert f"{WINE}adjacentRegion" in queried_predicates
+    assert f"{WINE}locatedIn" in queried_predicates
+    assert f"{WINE}producesWine" not in queried_predicates
 
 
 async def test_graphql_compare_exposes_shared_neighbor_totals(

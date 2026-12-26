@@ -229,3 +229,344 @@ async def test_aggregate_counts_match_per_quad_counts_across_graphs(tmp_path: Pa
     assert prop_info is not None
     assert class_info.instance_count == expected_class_count
     assert prop_info.usage_count == expected_prop_count
+
+
+@pytest.mark.parametrize("slot", ["classes", "properties", "overview"])
+async def test_cancelled_cache_fill_prevents_overlapping_retry(slot: str) -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+    counter_lock = threading.Lock()
+    in_flight = 0
+    max_in_flight = 0
+    start_count = 0
+
+    def block_until_released() -> None:
+        nonlocal in_flight, max_in_flight, start_count
+        with counter_lock:
+            in_flight += 1
+            start_count += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            started.set()
+        try:
+            release.wait(timeout=2.0)
+        finally:
+            with counter_lock:
+                in_flight -= 1
+
+    class _BlockingSemanticRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            if slot == "classes":
+                await asyncio.to_thread(block_until_released)
+            return list(self.classes[offset : offset + limit])
+
+        async def list_properties(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[PropertyInfo]:
+            if slot == "properties":
+                await asyncio.to_thread(block_until_released)
+            return list(self.properties[offset : offset + limit])
+
+        async def get_inter_class_edges(
+            self,
+            class_iris: set[str],
+            limit: int = 500,
+            deadline: float | None = None,
+        ) -> list[tuple[str, str, str, int]]:
+            if slot == "overview":
+                await asyncio.to_thread(block_until_released)
+            return list(self.edges[:limit])
+
+    service = OntologyService(_BlockingSemanticRepo(), profile, build_id=f"build-{slot}")
+
+    async def invoke():
+        if slot == "classes":
+            return await service.list_classes(limit=10, offset=0)
+        if slot == "properties":
+            return await service.list_properties(limit=10, offset=0)
+        return await service.get_overview()
+
+    first = asyncio.create_task(invoke())
+    while not started.is_set():
+        await asyncio.sleep(0.005)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+    second = asyncio.create_task(invoke())
+    await asyncio.sleep(0.05)
+    try:
+        assert max_in_flight == 1
+        assert start_count == 1
+        assert not second.done()
+    finally:
+        release.set()
+    await second
+    assert max_in_flight == 1
+    assert start_count == 1
+
+
+async def test_abandoned_cache_fill_exception_is_retrieved() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def fail_after_release() -> None:
+        started.set()
+        release.wait(timeout=2.0)
+        raise RuntimeError("background fill failed")
+
+    class _FailingSemanticRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            await asyncio.to_thread(fail_after_release)
+            return []
+
+    service = OntologyService(_FailingSemanticRepo(), profile, build_id="build-err")
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, object]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    try:
+        task = asyncio.create_task(service.list_classes(limit=10, offset=0))
+        while not started.is_set():
+            await asyncio.sleep(0.005)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        release.set()
+        await asyncio.sleep(0.05)
+        import gc
+
+        gc.collect()
+        await asyncio.sleep(0.01)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert "build-err" not in service._classes_cache
+    assert not unhandled, unhandled
+
+
+async def test_overview_resolves_category_colors_without_private_repo_access() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    wine_iri = profile.prefixes.prefixes["vin"] + "Wine"
+    wine_color = profile.categories["Wine"].color
+    assert wine_color is not None
+
+    class _NoPrivateAccessRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return [_make_class(wine_iri, 7)]
+
+        async def get_inter_class_edges(
+            self,
+            class_iris: set[str],
+            limit: int = 500,
+            deadline: float | None = None,
+        ) -> list[tuple[str, str, str, int]]:
+            return []
+
+        def _resolve_iri(self, term: str) -> str:
+            raise AssertionError("service must not call private _resolve_iri")
+
+    service = OntologyService(_NoPrivateAccessRepo(), profile, build_id="build-color")
+    overview = await service.get_overview()
+
+    assert len(overview.clusters) == 1
+    assert overview.clusters[0].class_iri == wine_iri
+    assert overview.clusters[0].color == wine_color
+
+
+async def test_same_tick_cancel_and_failure_retrieves_exception() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    ev = asyncio.Event()
+
+    class _SyncBoomRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            await ev.wait()
+            raise RuntimeError("sync boom")
+
+    service = OntologyService(_SyncBoomRepo(), profile, build_id="build-same-tick")
+    loop = asyncio.get_running_loop()
+    unhandled: list[dict[str, object]] = []
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
+    try:
+        task = asyncio.create_task(service.list_classes(limit=10, offset=0))
+        await asyncio.sleep(0)
+        ev.set()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(task, timeout=2.0)
+
+        await asyncio.sleep(0.05)
+        import gc
+
+        gc.collect()
+        await asyncio.sleep(0.01)
+    finally:
+        loop.set_exception_handler(previous_handler)
+
+    assert "build-same-tick" not in service._classes_cache
+    assert not unhandled, unhandled
+
+
+def test_concurrent_calls_across_two_event_loops_do_not_deadlock() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_load() -> list[ClassInfo]:
+        started.set()
+        release.wait(timeout=2.0)
+        return [_make_class("http://ex/#A", 1)]
+
+    class _SlowRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return await asyncio.to_thread(slow_load)
+
+    service = OntologyService(_SlowRepo(), profile, build_id="build-two-loops")
+    results: dict[str, object] = {}
+
+    def run_loop(name: str) -> None:
+        async def body() -> list[ClassInfo]:
+            return await asyncio.wait_for(service.list_classes(limit=10), timeout=2.0)
+
+        try:
+            results[name] = asyncio.run(body())
+        except TimeoutError as exc:
+            results[name] = exc
+
+    t1 = threading.Thread(target=run_loop, args=("loop1",))
+    t2 = threading.Thread(target=run_loop, args=("loop2",))
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    try:
+        # Let loop2 enter while loop1 still holds its lock.
+        threading.Event().wait(0.05)
+    finally:
+        release.set()
+    t1.join(timeout=3.0)
+    t2.join(timeout=3.0)
+
+    assert not t1.is_alive()
+    assert not t2.is_alive()
+    assert isinstance(results["loop1"], list)
+    assert isinstance(results["loop2"], list)
+    assert [c.iri for c in results["loop1"]] == ["http://ex/#A"]
+    assert [c.iri for c in results["loop2"]] == ["http://ex/#A"]
+
+
+async def test_close_cancels_and_drains_in_flight_fills() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = asyncio.Event()
+    never_set = asyncio.Event()
+
+    class _HangingRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            started.set()
+            await never_set.wait()
+            return []
+
+    service = OntologyService(_HangingRepo(), profile, build_id="build-close")
+    caller = asyncio.create_task(service.list_classes(limit=10))
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(caller, timeout=2.0)
+
+    assert len(service._in_flight_fills) == 1
+    await asyncio.wait_for(service.close(timeout=0.5), timeout=2.0)
+    assert len(service._in_flight_fills) == 0
+
+
+async def test_close_bounds_wait_for_shielded_worker() -> None:
+    import threading
+
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_worker() -> list[ClassInfo]:
+        started.set()
+        release.wait(timeout=2.0)
+        return []
+
+    class _SlowRepo(_FakeSemanticRepository):
+        async def list_classes(
+            self,
+            limit: int = 100,
+            offset: int = 0,
+            deadline: float | None = None,
+        ) -> list[ClassInfo]:
+            return await asyncio.to_thread(slow_worker)
+
+    service = OntologyService(_SlowRepo(), profile, build_id="build-close-bound")
+    caller = asyncio.create_task(service.list_classes(limit=10))
+    while not started.is_set():
+        await asyncio.sleep(0.005)
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(caller, timeout=2.0)
+
+    t0 = time.monotonic()
+    try:
+        await asyncio.wait_for(service.close(timeout=0.05), timeout=2.0)
+        elapsed = time.monotonic() - t0
+    finally:
+        release.set()
+
+    assert elapsed < 0.5
+
+
+def test_resolve_profile_iri_treats_urn_and_http_schemes_as_absolute() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    service = OntologyService(_FakeSemanticRepository(), profile, build_id="build-iri")
+
+    assert service._resolve_profile_iri("urn:foo:bar") == "urn:foo:bar"
+    assert service._resolve_profile_iri("URN:FOO:BAR") == "URN:FOO:BAR"
+    assert service._resolve_profile_iri("http://example.org/x") == "http://example.org/x"
+    assert service._resolve_profile_iri("https://example.org/x") == "https://example.org/x"
+    assert (
+        service._resolve_profile_iri("httpItem")
+        == profile.prefixes.base_iri + "httpItem"
+    )

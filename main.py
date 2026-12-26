@@ -57,6 +57,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        await app.state.ontology_service.close()
         await client.aclose()
         app.state.store_open = False
 

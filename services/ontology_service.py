@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import time
+import weakref
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
+from typing import TypeVar
 
 from domain.ontology_profile import OntologyPackage
 from domain.ports import SemanticRepository
 from domain.semantic_models import ClassInfo, PropertyInfo, ResourceMetadata
 from services.exceptions import GraphTimeoutError
 from services.validation import validate_page
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,9 +73,41 @@ class OntologyService:
         self._properties_cache: dict[str, tuple[PropertyInfo, ...]] = {}
         self._overview_cache: dict[str, OverviewResult] = {}
 
-        self._classes_lock = asyncio.Lock()
-        self._properties_lock = asyncio.Lock()
-        self._overview_lock = asyncio.Lock()
+        self._loop_locks: weakref.WeakKeyDictionary[
+            asyncio.AbstractEventLoop,
+            dict[str, asyncio.Lock],
+        ] = weakref.WeakKeyDictionary()
+        self._in_flight_fills: set[asyncio.Task[object]] = set()
+
+    async def close(self, timeout: float = 5.0) -> None:
+        """Cancel in-flight cache fills on the current loop with a bounded wait."""
+        loop = asyncio.get_running_loop()
+        pending = [
+            task
+            for task in list(self._in_flight_fills)
+            if not task.done() and task.get_loop() is loop
+        ]
+        if not pending:
+            return
+        for task in pending:
+            task.cancel()
+        _, still_pending = await asyncio.wait(pending, timeout=timeout)
+        for task in still_pending:
+            task.add_done_callback(
+                lambda done: None if done.cancelled() else done.exception()
+            )
+
+    def _lock_for(self, slot: str) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        locks = self._loop_locks.get(loop)
+        if locks is None:
+            locks = {}
+            self._loop_locks[loop] = locks
+        lock = locks.get(slot)
+        if lock is None:
+            lock = asyncio.Lock()
+            locks[slot] = lock
+        return lock
 
     async def get_resource_metadata(
         self,
@@ -176,6 +213,58 @@ class OntologyService:
         all_properties = await self._get_all_properties(deadline=deadline)
         return list(all_properties[offset : offset + limit])
 
+    async def _get_cached_or_fill(
+        self,
+        cache: dict[str, _T],
+        slot: str,
+        cache_key: str,
+        fill: Callable[[], Awaitable[_T]],
+        *,
+        deadline: float | None = None,
+    ) -> _T:
+        _check_deadline(deadline)
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        lock = self._lock_for(slot)
+        abandoned = False
+
+        async def _locked_fill() -> _T | None:
+            try:
+                async with lock:
+                    _check_deadline(deadline)
+                    existing = cache.get(cache_key)
+                    if existing is not None:
+                        return existing
+                    result = await fill()
+                    _check_deadline(deadline)
+                    # A fill that finishes after caller cancellation may still warm the cache.
+                    cache[cache_key] = result
+                    return result
+            except Exception:
+                # Swallow failures after cancellation so shield does not log them.
+                if abandoned:
+                    return None
+                raise
+
+        # Run locking and fill in a shielded task so cancelling a caller does not
+        # release the lock while the underlying worker thread is still running.
+        task: asyncio.Task[_T | None] = asyncio.create_task(_locked_fill())
+        self._in_flight_fills.add(task)
+        task.add_done_callback(self._in_flight_fills.discard)
+        try:
+            result = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            abandoned = True
+            task.add_done_callback(
+                lambda done: None if done.cancelled() else done.exception()
+            )
+            raise
+        if result is None:
+            raise RuntimeError("Cache fill returned no result")
+        return result
+
     async def get_overview(
         self,
         deadline: float | None = None,
@@ -184,36 +273,21 @@ class OntologyService:
         if not self._enable_cache or self._build_id is None:
             return await self._build_overview(deadline=deadline)
 
-        cache_key = self._build_id
-        cached = self._overview_cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        async with self._overview_lock:
-            _check_deadline(deadline)
-            cached = self._overview_cache.get(cache_key)
-            if cached is not None:
-                return cached
-            result = await self._build_overview(deadline=deadline)
-            self._overview_cache[cache_key] = result
-            return result
+        return await self._get_cached_or_fill(
+            self._overview_cache,
+            "overview",
+            self._build_id,
+            lambda: self._build_overview(deadline=deadline),
+            deadline=deadline,
+        )
 
     async def _get_all_classes(
         self,
         deadline: float | None = None,
     ) -> tuple[ClassInfo, ...]:
         assert self._build_id is not None
-        cache_key = self._build_id
-        cached = self._classes_cache.get(cache_key)
-        if cached is not None:
-            return cached
 
-        async with self._classes_lock:
-            _check_deadline(deadline)
-            cached = self._classes_cache.get(cache_key)
-            if cached is not None:
-                return cached
-
+        async def _load() -> tuple[ClassInfo, ...]:
             page_size = self._profile.limits.page_max
             collected: list[ClassInfo] = []
             offset = 0
@@ -228,29 +302,25 @@ class OntologyService:
                 if len(batch) < page_size:
                     break
                 offset += page_size
-
             # Only populate the cache once every page completes without error.
             _check_deadline(deadline)
-            result = tuple(sorted(collected, key=lambda cls: cls.iri))
-            self._classes_cache[cache_key] = result
-            return result
+            return tuple(sorted(collected, key=lambda cls: cls.iri))
+
+        return await self._get_cached_or_fill(
+            self._classes_cache,
+            "classes",
+            self._build_id,
+            _load,
+            deadline=deadline,
+        )
 
     async def _get_all_properties(
         self,
         deadline: float | None = None,
     ) -> tuple[PropertyInfo, ...]:
         assert self._build_id is not None
-        cache_key = self._build_id
-        cached = self._properties_cache.get(cache_key)
-        if cached is not None:
-            return cached
 
-        async with self._properties_lock:
-            _check_deadline(deadline)
-            cached = self._properties_cache.get(cache_key)
-            if cached is not None:
-                return cached
-
+        async def _load() -> tuple[PropertyInfo, ...]:
             page_size = self._profile.limits.page_max
             collected: list[PropertyInfo] = []
             offset = 0
@@ -265,12 +335,26 @@ class OntologyService:
                 if len(batch) < page_size:
                     break
                 offset += page_size
-
             # Only populate the cache once every page completes without error.
             _check_deadline(deadline)
-            result = tuple(sorted(collected, key=lambda prop: prop.iri))
-            self._properties_cache[cache_key] = result
-            return result
+            return tuple(sorted(collected, key=lambda prop: prop.iri))
+
+        return await self._get_cached_or_fill(
+            self._properties_cache,
+            "properties",
+            self._build_id,
+            _load,
+            deadline=deadline,
+        )
+
+    def _resolve_profile_iri(self, term: str) -> str:
+        if term.lower().startswith(("http://", "https://", "urn:")):
+            return term
+        if ":" in term:
+            prefix, local = term.split(":", 1)
+            if prefix in self._profile.prefixes.prefixes:
+                return self._profile.prefixes.prefixes[prefix] + local
+        return self._profile.prefixes.base_iri + term
 
     async def _build_overview(
         self,
@@ -295,11 +379,7 @@ class OntologyService:
         for cat in self._profile.categories.values():
             if cat.color:
                 for term in cat.class_iris:
-                    resolved = (
-                        self._semantic_repository._resolve_iri(term)
-                        if hasattr(self._semantic_repository, "_resolve_iri")
-                        else term
-                    )
+                    resolved = self._resolve_profile_iri(term)
                     class_to_color[resolved] = cat.color
                     class_to_color[term] = cat.color
 

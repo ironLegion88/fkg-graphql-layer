@@ -35,6 +35,7 @@ import {
   clearLocalStorage,
   getAutoSaveEnabled,
   setAutoSaveEnabled,
+  shouldAutoSave,
   parseDeepLink,
   updateBrowserUrl,
   checkCompatibility,
@@ -45,6 +46,7 @@ import {
 import { VisibleGraphTable } from './views/VisibleGraphTable'
 import { GraphSummary } from './accessibility/GraphSummary'
 import { ReducedMotionProvider, ReducedMotionToggle } from './accessibility/ReducedMotion'
+import { resolveGlobalShortcut } from './accessibility/shortcuts'
 import {
   type GraphEntity,
   type GraphRelationship,
@@ -67,15 +69,18 @@ import { PathBuilder, EntityComparison, ExplanationPanel } from './exploration'
 import CytoscapeGraph, { type GraphRendererHandle } from './graph/CytoscapeGraph'
 import { ExpansionPreviewDialog } from './graph/ExpansionPreviewDialog'
 import {
+  canonicalExpansionFilterKey,
   DEFAULT_VISIBLE_LIMITS,
   entityFilterCursorKey,
+  executeExpansionTargets,
   getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
-  isGraphMutationAction,
   mergeExpansion as mergeGraphExpansion,
   planPreviewExpansion,
   relationshipsForEntity,
+  shouldClearPendingCompatibility,
+  type ConfirmedEntityFilters,
   type ExpansionFilterOptions,
   type ExpansionRecord,
   type GraphWorkspaceAction,
@@ -106,8 +111,10 @@ function App() {
   const pendingDeepLinkRef = useRef<DeepLinkState | null>(null)
   const pendingRestoredSessionRef = useRef<ExplorerSession | null>(null)
   const dispatch = useCallback((action: GraphWorkspaceAction) => {
-    if (isGraphMutationAction(action)) {
+    if (shouldClearPendingCompatibility(action)) {
       autoSaveSuspendedRef.current = false
+      pendingDeepLinkRef.current = null
+      pendingRestoredSessionRef.current = null
     }
     rawDispatch(action)
   }, [])
@@ -281,6 +288,7 @@ function App() {
     const saved = loadFromLocalStorage()
     if (saved && Object.keys(saved.entities).length > 0) {
       pendingRestoredSessionRef.current = saved
+      autoSaveSuspendedRef.current = true
       dispatch({ type: 'RESTORE_SESSION', session: saved, source: 'auto' })
       if (saved.layout_name) setLayoutName(saved.layout_name)
       if (saved.direction) setDirection(saved.direction)
@@ -320,27 +328,38 @@ function App() {
       const compat = checkCompatibility(saved, profile, profile.build_id)
       const messages = [...compat.errors, ...compat.warnings]
       if (messages.length > 0) {
+        autoSaveSuspendedRef.current = true
         rawDispatch({
           type: 'APPEND_NOTICE',
           notice: messages.join(' '),
         })
+      } else {
+        autoSaveSuspendedRef.current = false
       }
     }
   }, [profile])
 
   // Auto-save to localStorage with 2-second debounce (SE-002)
   useEffect(() => {
-    if (!autoSaveEnabled || autoSaveSuspendedRef.current) return
     const entityCount = Object.keys(graph.entities).length
-    if (entityCount === 0) return
+    if (
+      !shouldAutoSave({
+        enabled: autoSaveEnabled,
+        suspended: autoSaveSuspendedRef.current,
+        hasProfile: Boolean(profile),
+        entityCount,
+      })
+    ) {
+      return
+    }
 
     const timer = window.setTimeout(() => {
-      if (autoSaveSuspendedRef.current) return
+      if (autoSaveSuspendedRef.current || !profile) return
       const camera = rendererRef.current?.getCamera()
       const node_positions = rendererRef.current?.getNodePositions()
       const session = serializeSession({
-        profile_id: profile?.metadata?.package_id || 'unknown-profile',
-        build_id: profile?.build_id || null,
+        profile_id: profile.metadata.package_id || 'unknown-profile',
+        build_id: profile.build_id || null,
         entities: graph.entities,
         relationships: graph.relationships,
         selected_id: selectedId,
@@ -363,42 +382,8 @@ function App() {
     includeInferred,
     pinnedNodeIds,
     autoSaveEnabled,
-    profile?.metadata?.package_id,
-    profile?.build_id,
+    profile,
   ])
-
-  // Global keyboard shortcuts: Ctrl+K (Palette), Ctrl+S (Save), Ctrl+O (Open/Restore)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setIsCommandPaletteOpen(true)
-        return
-      }
-
-      const target = e.target as HTMLElement | null
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-
-      if (isInput) return
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        setSessionManagerTab('save')
-        setIsSessionManagerOpen(true)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        setSessionManagerTab('restore')
-        setIsSessionManagerOpen(true)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   const RELATION_OPTIONS = useMemo(() => {
     return profile?.predicates.filter((p) => !p.hidden && p.traversable).map((p) => p.name) || []
@@ -497,7 +482,13 @@ function App() {
         expansionRequest(entity.id, null),
         controller.signal,
       )
-      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId, filterOptions })
+      dispatch({
+        type: 'APPLY_EXPANSION',
+        expansion,
+        requestId: reqId,
+        filterOptions,
+        confirmedFilters: null,
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -522,6 +513,7 @@ function App() {
     relations: string[] = selectedRelations,
     inferred: boolean = includeInferred,
     preserveNotice = false,
+    confirmedFilters?: ConfirmedEntityFilters | null,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -551,6 +543,7 @@ function App() {
         requestId: reqId,
         filterOptions,
         preserveNotice,
+        confirmedFilters,
       })
     } catch (err) {
       if (isAbortError(err)) return
@@ -572,6 +565,7 @@ function App() {
   async function runExpansionTargets(
     entityId: string,
     targets: Array<{ filter: ExpansionFilterOptions; cursor: string | null }>,
+    confirmedFilters?: ConfirmedEntityFilters | null,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -581,35 +575,34 @@ function App() {
     dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
 
     try {
-      for (let index = 0; index < targets.length; index++) {
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        const currentGraph = workspaceRef.current.graph
-        if (
-          Object.keys(currentGraph.entities).length >= DEFAULT_VISIBLE_LIMITS.maxNodes ||
-          Object.keys(currentGraph.relationships).length >= DEFAULT_VISIBLE_LIMITS.maxEdges
-        ) {
-          break
-        }
-        const { filter, cursor } = targets[index]
-        const expansion = await expandGraph(
-          {
-            id: entityId,
-            cursor,
-            direction: filter.direction ?? 'BOTH',
-            relations: filter.relations && filter.relations.length > 0 ? [...filter.relations] : undefined,
-            includeInferred: filter.includeInferred ?? true,
-          },
-          controller.signal,
-        )
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        dispatch({
-          type: 'APPLY_EXPANSION',
-          expansion,
-          requestId: reqId,
-          filterOptions: filter,
-          preserveNotice: index > 0,
-        })
-      }
+      await executeExpansionTargets({
+        initialGraph: workspaceRef.current.graph,
+        targets,
+        limits: DEFAULT_VISIBLE_LIMITS,
+        isActive: () => !controller.signal.aborted && reqId === expansionSeqRef.current,
+        fetchExpansion: ({ filter, cursor }) =>
+          expandGraph(
+            {
+              id: entityId,
+              cursor,
+              direction: filter.direction ?? 'BOTH',
+              relations:
+                filter.relations && filter.relations.length > 0 ? [...filter.relations] : undefined,
+              includeInferred: filter.includeInferred ?? true,
+            },
+            controller.signal,
+          ),
+        onExpansion: (expansion, { filter }, index) => {
+          dispatch({
+            type: 'APPLY_EXPANSION',
+            expansion,
+            requestId: reqId,
+            filterOptions: filter,
+            preserveNotice: index > 0,
+            confirmedFilters: index === 0 ? confirmedFilters : undefined,
+          })
+        },
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -691,6 +684,8 @@ function App() {
           direction,
           selectedRelations,
           includeInferred,
+          false,
+          null,
         )
         setPreviewTargetEntity(null)
         setExpansionPreview(null)
@@ -712,6 +707,8 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       setPreviewTargetEntity(null)
       setExpansionPreview(null)
@@ -741,7 +738,6 @@ function App() {
     const plan = planPreviewExpansion(selectedGroups, previewGroups, includeInferred)
 
     if (plan.mode === 'all') {
-      dispatch({ type: 'SET_CONFIRMED_FILTERS', entityId: targetEntity.id, filters: [] })
       const activeCursor =
         workspaceRef.current.nextCursorByFilter[
           entityFilterCursorKey(targetEntity.id, {
@@ -756,11 +752,21 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       return
     }
 
-    dispatch({ type: 'SET_CONFIRMED_FILTERS', entityId: targetEntity.id, filters: plan.buckets })
+    const panelFilterKey = canonicalExpansionFilterKey({
+      direction,
+      relations: selectedRelations,
+      includeInferred,
+    })
+    const confirmedFilters: ConfirmedEntityFilters = {
+      panelFilterKey,
+      filters: plan.buckets,
+    }
     const targets = plan.buckets.map((bucket) => ({
       filter: bucket,
       cursor:
@@ -775,10 +781,12 @@ function App() {
         only.filter.direction ?? 'BOTH',
         only.filter.relations ? [...only.filter.relations] : [],
         only.filter.includeInferred ?? true,
+        false,
+        confirmedFilters,
       )
       return
     }
-    await runExpansionTargets(targetEntity.id, targets)
+    await runExpansionTargets(targetEntity.id, targets, confirmedFilters)
   }
 
   function cancelMultiHop() {
@@ -876,6 +884,7 @@ function App() {
               relations: selectedRelations,
               includeInferred,
             },
+            confirmedFilters: null,
           })
 
           if (result.limitReached) {
@@ -1077,29 +1086,44 @@ function App() {
     dispatch({ type: 'REMOVE_NODE', nodeId: selectedId })
   }
 
-  // Keyboard shortcut listener for Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z / Ctrl+Y)
+  // Global keyboard shortcuts: Palette (Ctrl+K), Save (Ctrl+S), Restore (Ctrl+O), Undo/Redo (Ctrl+Z/Y)
+  const hasOtherModalOpen = isSessionManagerOpen || isPreviewDialogOpen || isExplanationOpen
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null
-      const tagName = target?.tagName?.toLowerCase()
-      if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') return
-
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (event.shiftKey) {
-          event.preventDefault()
-          handleRedo()
-        } else {
-          event.preventDefault()
-          handleUndo()
-        }
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      const decision = resolveGlobalShortcut(
+        {
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          key: event.key,
+          isComposing: event.isComposing,
+          target,
+        },
+        { hasOtherModalOpen, isCommandPaletteOpen },
+      )
+      if (decision.preventDefault) {
         event.preventDefault()
+      }
+      if (!decision.action) return
+
+      if (decision.action === 'palette') {
+        setIsCommandPaletteOpen((open) => !open)
+      } else if (decision.action === 'save') {
+        setSessionManagerTab('save')
+        setIsSessionManagerOpen(true)
+      } else if (decision.action === 'restore') {
+        setSessionManagerTab('restore')
+        setIsSessionManagerOpen(true)
+      } else if (decision.action === 'undo') {
+        handleUndo()
+      } else if (decision.action === 'redo') {
         handleRedo()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleRedo, handleUndo])
+  }, [handleRedo, handleUndo, hasOtherModalOpen, isCommandPaletteOpen])
 
   function toggleRelation(relation: string) {
     setSelectedRelations((current) => {

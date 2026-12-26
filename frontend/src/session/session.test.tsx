@@ -14,6 +14,7 @@ import {
   listSavedSessions,
   saveNamedSession,
   deleteSavedSession,
+  shouldAutoSave,
 } from './sessionStorage'
 import {
   downloadSession,
@@ -360,6 +361,24 @@ describe('Browser Storage Persistence (SE-002, UW-008)', () => {
     expect(getAutoSaveEnabled()).toBe(false)
     setAutoSaveEnabled(true)
     expect(getAutoSaveEnabled()).toBe(true)
+  })
+
+  it('never auto-saves until a profile is loaded and the gate is open', () => {
+    expect(
+      shouldAutoSave({ enabled: true, suspended: false, hasProfile: false, entityCount: 3 }),
+    ).toBe(false)
+    expect(
+      shouldAutoSave({ enabled: true, suspended: true, hasProfile: true, entityCount: 3 }),
+    ).toBe(false)
+    expect(
+      shouldAutoSave({ enabled: false, suspended: false, hasProfile: true, entityCount: 3 }),
+    ).toBe(false)
+    expect(
+      shouldAutoSave({ enabled: true, suspended: false, hasProfile: true, entityCount: 0 }),
+    ).toBe(false)
+    expect(
+      shouldAutoSave({ enabled: true, suspended: false, hasProfile: true, entityCount: 1 }),
+    ).toBe(true)
   })
 
   it('manages named saved sessions bookmarks list', () => {

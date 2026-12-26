@@ -283,6 +283,101 @@ async def test_urn_and_scheme_exact_iri_and_local_name_rules(tmp_path: Path) -> 
     assert [e.id for e in colon_text.entities] == [colon_label_node.value]
 
 
+async def test_search_ignores_non_literal_label_objects(tmp_path: Path) -> None:
+    from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, Store
+
+    from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
+
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    region_cls = NamedNode(f"{WINE}Region")
+    rdfs_label = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
+    skos_alt = NamedNode(f"{SKOS}altLabel")
+    graph = DefaultGraph()
+
+    iri_label_primary = NamedNode(f"{WINE}PlainNodeOne")
+    iri_label_alt = NamedNode(f"{WINE}PlainNodeTwo")
+    literal_label_node = NamedNode(f"{WINE}PlainNodeThree")
+    token_node = NamedNode("http://example.org/MagicTokenValue")
+
+    store.add(Quad(iri_label_primary, rdf_type, region_cls, graph))
+    store.add(Quad(iri_label_primary, rdfs_label, token_node, graph))
+
+    store.add(Quad(iri_label_alt, rdf_type, region_cls, graph))
+    store.add(Quad(iri_label_alt, skos_alt, token_node, graph))
+
+    store.add(Quad(literal_label_node, rdf_type, region_cls, graph))
+    store.add(Quad(literal_label_node, rdfs_label, Literal("MagicTokenValue"), graph))
+
+    repo = OxigraphGraphRepository(
+        _profile_with_alt_labels(("skos:altLabel",)),
+        OxigraphSettings(tmp_path),
+        store=store,
+    )
+    result = await repo.search(SearchOptions(query="magictokenvalue", limit=10))
+
+    assert result.total_matches == 1
+    assert [entity.id for entity in result.entities] == [literal_label_node.value]
+
+
+async def test_search_breaks_case_insensitive_iri_ties_by_exact_iri(tmp_path: Path) -> None:
+    from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, Store
+
+    from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
+
+    store = Store()
+    rdf_type = NamedNode("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")
+    region_cls = NamedNode(f"{WINE}Region")
+    rdfs_label = NamedNode("http://www.w3.org/2000/01/rdf-schema#label")
+    graph = DefaultGraph()
+
+    expected_ids: list[str] = []
+    for index in range(16):
+        upper_node = NamedNode(f"{WINE}CaseTie{index:02d}")
+        lower_node = NamedNode(f"{WINE}casetie{index:02d}")
+        store.add(Quad(lower_node, rdf_type, region_cls, graph))
+        store.add(Quad(lower_node, rdfs_label, Literal("Shared Tie"), graph))
+        store.add(Quad(upper_node, rdf_type, region_cls, graph))
+        store.add(Quad(upper_node, rdfs_label, Literal("Shared Tie"), graph))
+        expected_ids.extend((upper_node.value, lower_node.value))
+
+    repo = OxigraphGraphRepository(load_wine_profile(), OxigraphSettings(tmp_path), store=store)
+    result = await repo.search(SearchOptions(query="shared tie", limit=40))
+
+    assert [entity.id for entity in result.entities] == expected_ids
+
+
+async def test_search_honors_expired_deadline(real_graph_repository) -> None:
+    import time
+
+    import pytest
+
+    from services.exceptions import GraphTimeoutError
+
+    with pytest.raises(GraphTimeoutError):
+        await real_graph_repository.search(
+            SearchOptions(query="leaf", limit=10),
+            deadline=time.monotonic() - 1.0,
+        )
+
+
+async def test_search_limit_zero_honors_expired_deadline_and_sync_helper(
+    real_graph_repository,
+) -> None:
+    import time
+
+    import pytest
+
+    from services.exceptions import GraphTimeoutError
+
+    with pytest.raises(GraphTimeoutError):
+        await real_graph_repository.search(
+            SearchOptions(query="leaf", limit=0),
+            deadline=time.monotonic() - 1.0,
+        )
+    assert real_graph_repository._search_entities("leaf", limit=0) == []
+
+
 async def _collect_pages(repository, query: str, page_size: int) -> list[str]:
     seen: list[str] = []
     offset = 0
