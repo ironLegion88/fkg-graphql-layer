@@ -35,6 +35,7 @@ import {
   clearLocalStorage,
   getAutoSaveEnabled,
   setAutoSaveEnabled,
+  shouldAutoSave,
   parseDeepLink,
   updateBrowserUrl,
   checkCompatibility,
@@ -340,17 +341,25 @@ function App() {
 
   // Auto-save to localStorage with 2-second debounce (SE-002)
   useEffect(() => {
-    if (!autoSaveEnabled || autoSaveSuspendedRef.current) return
     const entityCount = Object.keys(graph.entities).length
-    if (entityCount === 0) return
+    if (
+      !shouldAutoSave({
+        enabled: autoSaveEnabled,
+        suspended: autoSaveSuspendedRef.current,
+        hasProfile: Boolean(profile),
+        entityCount,
+      })
+    ) {
+      return
+    }
 
     const timer = window.setTimeout(() => {
-      if (autoSaveSuspendedRef.current) return
+      if (autoSaveSuspendedRef.current || !profile) return
       const camera = rendererRef.current?.getCamera()
       const node_positions = rendererRef.current?.getNodePositions()
       const session = serializeSession({
-        profile_id: profile?.metadata?.package_id || 'unknown-profile',
-        build_id: profile?.build_id || null,
+        profile_id: profile.metadata.package_id,
+        build_id: profile.build_id || null,
         entities: graph.entities,
         relationships: graph.relationships,
         selected_id: selectedId,
@@ -373,8 +382,7 @@ function App() {
     includeInferred,
     pinnedNodeIds,
     autoSaveEnabled,
-    profile?.metadata?.package_id,
-    profile?.build_id,
+    profile,
   ])
 
   const RELATION_OPTIONS = useMemo(() => {

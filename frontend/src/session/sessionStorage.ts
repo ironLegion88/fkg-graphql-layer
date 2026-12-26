@@ -10,6 +10,17 @@ export interface StorageOperationResult {
   error?: string
 }
 
+export interface AutoSaveGate {
+  enabled: boolean
+  suspended: boolean
+  hasProfile: boolean
+  entityCount: number
+}
+
+export function shouldAutoSave(gate: AutoSaveGate): boolean {
+  return gate.enabled && !gate.suspended && gate.hasProfile && gate.entityCount > 0
+}
+
 /**
  * Saves current session state to browser localStorage under 'fkg_explorer_session'.
  * Handles storage quota limitations gracefully.
