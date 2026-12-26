@@ -115,10 +115,12 @@ export function formatDatatype(
     return null
   }
   if (iri.startsWith(XSD_NAMESPACE)) {
-    return `xsd:${iri.slice(XSD_NAMESPACE.length)}`
+    const suffix = iri.slice(XSD_NAMESPACE.length)
+    return suffix ? `xsd:${suffix}` : iri
   }
   if (iri.startsWith(RDF_NAMESPACE)) {
-    return `rdf:${iri.slice(RDF_NAMESPACE.length)}`
+    const suffix = iri.slice(RDF_NAMESPACE.length)
+    return suffix ? `rdf:${suffix}` : iri
   }
   return localName(iri)
 }
