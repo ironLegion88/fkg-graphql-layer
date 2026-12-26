@@ -154,6 +154,22 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('inferred-row')
   })
 
+  it('ResourceInspector treats OWL_CLASS semantic_kind as a class for Class View actions', () => {
+    const classMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/wine#Wine',
+      preferred_label: 'Wine',
+      semantic_kind: 'OWL_CLASS',
+      asserted_types: [],
+      inferred_types: [],
+    }
+    const html = renderToString(
+      <ResourceInspector metadata={classMeta} onInspectClass={() => {}} />,
+    )
+    expect(html).toContain('Class View')
+    expect(html).toContain('resource-kind-badge owl_class')
+  })
+
   // 3. Class Inspector Tests
   it('ClassInspector renders class hierarchy, equivalent classes, disjoints, restrictions, and instance count', () => {
     const html = renderToString(<ClassInspector classInfo={mockClassInfo} />)

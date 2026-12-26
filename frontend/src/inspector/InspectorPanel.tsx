@@ -91,6 +91,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const semanticKind = metadata?.semantic_kind?.toLowerCase() || ''
   const isClass =
     semanticKind === 'class' ||
+    semanticKind === 'owl_class' ||
     metadata?.asserted_types.some((t) => t.toLowerCase().includes('class')) ||
     false
 

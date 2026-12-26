@@ -38,7 +38,8 @@
   border: 1px solid #c5dad3;
 }
 
-.resource-kind-badge.class {
+.resource-kind-badge.class,
+.resource-kind-badge.owl_class {
   background: #eef2ff;
   color: #3730a3;
   border-color: #c7d2fe;
