@@ -25,7 +25,7 @@ graphql_layer/
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
 ├── tests/                  pytest (296 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 234, Playwright 32 mocked + 38 real-backend)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 235, Playwright 32 mocked + 38 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -312,7 +312,7 @@ Counts are collected test items (296 in total, including 5 HermiT tests in `test
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node, inconsistent, and invented recipe-shaped (`recipe_sample.ttl`) cases.
 
-### Frontend unit tests (vitest, 234 tests in 21 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 235 tests in 21 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts`, `accessibility/shortcuts.test.ts`, `accessibility/contrast.test.ts`, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 

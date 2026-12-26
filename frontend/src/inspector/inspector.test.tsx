@@ -658,4 +658,17 @@ describe('Semantic Inspector Components', () => {
     )
     expect(html).toMatch(/id="tab-class"[^>]*aria-selected="true"/)
   })
+
+  it('ResourceInspector shortens the build chip id and lowercases the kind badge class', () => {
+    const buildId = 'bld_0123456789abcdef'
+    const meta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      semantic_kind: 'OBJECT_PROPERTY',
+      build_id: buildId,
+    }
+    const html = renderToString(<ResourceInspector metadata={meta} />)
+    expect(html).toContain(`title="Store Build: ${buildId}"`)
+    expect(html).toContain('<span>build:<!-- -->bld_012345</span>')
+    expect(html).toContain('class="resource-kind-badge object_property"')
+  })
 })
