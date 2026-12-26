@@ -359,7 +359,7 @@ All of `docs/` together is about 10,000 lines. Open a document only for the reas
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 190 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |
-| `docs/next-steps.md` | 111 | Milestones, merge policy, remediation still to do, open decisions, long-run objectives | Updated as work lands |
+| `docs/next-steps.md` | 126 | Milestones, merge policy, remediation still to do, open decisions, long-run objectives | Updated as work lands |
 | `docs/spikes/2026-12-07-fkg-recipes.md` | 144 | Recipe spike mapping, executed latencies, and live defect findings | Code- and run-verified on 2026-12-07 |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 

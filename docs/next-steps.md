@@ -1,6 +1,6 @@
 # Next Steps
 
-Started 2026-11-28 after the code audit; last updated 2026-12-19. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
+Started 2026-11-28 after the code audit; last updated 2026-12-26. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
 
 Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 
@@ -12,6 +12,16 @@ Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 | 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Done** (`PR #4` merged into `main` at `9f68df0`) |
 | 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Done** (`PR #6` merged into `main` at `9d39051`) |
 | 4 | Remediation, second slice: "Load more" (C3), the HermiT build call (C6), the fragment bypass and stable error codes (C8), rollback and XML entity bounds (C12), serious accessibility violations (C13), tests that could not fail | New tests fail before the fix and pass after it, including against the real backend; CI green | **Done** (`PR #8` merged into `main` at `6efdb38`) |
+| 5 | Scope decisions: documentation only; can run alongside 6 | Decisions 1, 2, 5 and 6 are made and marked in section 4; the Ontodia superseding ADR, the explanation deferral and the reasoning-profiles ADR are recorded; the spec revision for Definition of Done (§26) items 3, 7, 8 and 9 and the restated scale gates is merged; requirement text is marked, not deleted | Not started (waits on decisions 1, 2, 5 and 6) |
+| 6 | Slice 3a: the gate (section 3, item 12) | Branch protection on `main` requires pytest, vitest, ESLint, the build and the real-backend browser project; the pull request's CI run shows both Playwright projects with their test counts, the schema snapshot check and the document and mock validation; the 3a follow-ups are merged | In progress |
+| 7 | Slice 3b: bounded, correct backend; after 6 | On the recipe store: search "recipes" returns label matches only; search "Paneer" p95 under 300 ms; a 50-node hub page under 500 ms; `list_properties` under 500 ms; the overview served from a build-keyed cache after its first request; 8 concurrent common-word searches complete without `TIMEOUT`; limit, offset, deadline and budget tests pass against a real temporary store | Not started |
+| 8 | Slice 3c: frontend controls; after 7 | Each control has a real-backend test that failed before the fix; a reload keeps the graph and its edges; opening a shared link does not overwrite the stored session; a subset preview confirmation followed by "Load more" reaches page two and leaves the filter panel as it was | Not started |
+| 9 | C4-lite; after slice 3 (6-8) | Semantic kind comes from `rdf:type`; asserted and inferred types are split by graph, checked on Wine; a recipe shows its times, servings and source URL in the inspector, in a real-backend test on the recipe store; the additive datatype field is in the schema snapshot | Not started |
+| 10 | First demo; after 9, if decisions 6, 11 and 12 point to the recipe data | The language selector is wired or hidden; the recipe build is reproducible from a pinned upstream commit with required converter arguments; a real-backend suite runs on the recipe store; the restated performance (NF-001) targets are met and recorded with the hardware | Not started |
+| 11 | Structure; after slice 3 (6-8) | `App.tsx` is split in stages with a unit-tested expansion controller; the rest of C10 (per-profile sessions, compatibility checked on every restore path); the legacy fields are removed (C11); admission control is sized against current measurements; build, verify and opt-in promote; one active build resolved at startup | Not started |
+| 12 | Paper track (section 5.4); inference and explanations depend on decisions 1 and 2 | For a system or demo paper: a working system with real inference and the "Why?" explanation, a small user study and latency figures at a stated data size. For a resource paper: data rights, a documented pipeline and a public release | Not started |
+
+Milestones 5-12 are condensed from section 7 of `docs/architecture-audit-2026-12-19.md`.
 
 ## 2. Merge policy
 
