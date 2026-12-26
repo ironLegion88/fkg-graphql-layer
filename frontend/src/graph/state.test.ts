@@ -887,6 +887,141 @@ describe('bounded graph state', () => {
       expect(Object.keys(undone.graph.relationships)).toHaveLength(0)
     })
 
+    it('keeps a cursor-only bucket in the same undo step and restores all bucket cursors', () => {
+      const hub = entity('PreviewHub')
+      const existing = entity('ExistingDish')
+      const added = entity('AddedRecipe')
+      const filterA = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const filterB = { direction: 'INCOMING' as const, relations: ['hasCuisine'] }
+      const keyA = entityFilterCursorKey(hub.id, filterA)
+      const keyB = entityFilterCursorKey(hub.id, filterB)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Seed existing node+edge and an initial cursor on filterB
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [existing],
+          relationships: [relationship(hub, existing, 'pairsWellWith')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 1,
+        filterOptions: filterA,
+        pushHistory: false,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      // Bucket 1 adds nothing new, only moves filterA's cursor from null -> 'cursor-a-p2'
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [existing],
+          relationships: [relationship(hub, existing, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-a-p2' },
+        },
+        requestId: 2,
+        filterOptions: filterA,
+      })
+      // Bucket 2 adds a new node and sets filterB's cursor
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [added],
+          relationships: [relationship(added, hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-b-p2' },
+        },
+        requestId: 2,
+        filterOptions: filterB,
+        preserveNotice: true,
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-p2')
+      expect(state.nextCursorByFilter[keyB]).toBe('cursor-b-p2')
+
+      // One undo rolls back BOTH distinct bucket cursors and the added node
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id, existing.id])
+      expect(undone.nextCursorByFilter[keyA]).toBeUndefined()
+      expect(undone.nextCursorByFilter[keyB]).toBeUndefined()
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(redone.nextCursorByFilter[keyA]).toBe('cursor-a-p2')
+      expect(redone.nextCursorByFilter[keyB]).toBe('cursor-b-p2')
+    })
+
+    it('preserves the original previousCursor when merging two updates to the same cursor key', () => {
+      const hub = entity('PreviewHub')
+      const n1 = entity('N1')
+      const n2 = entity('N2')
+      const filter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const key = entityFilterCursorKey(hub.id, filter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Seed initial cursor 'cursor-0'
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [],
+          relationships: [],
+          page_info: { truncated: true, next_cursor: 'cursor-0' },
+        },
+        requestId: 1,
+        filterOptions: filter,
+        pushHistory: false,
+      })
+      expect(state.nextCursorByFilter[key]).toBe('cursor-0')
+
+      // Two updates to the same cursor key within requestId 2: cursor-0 -> cursor-1 -> cursor-2
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [n1],
+          relationships: [relationship(hub, n1, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-1' },
+        },
+        requestId: 2,
+        filterOptions: filter,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [n2],
+          relationships: [relationship(hub, n2, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-2' },
+        },
+        requestId: 2,
+        filterOptions: filter,
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[key]).toBe('cursor-2')
+
+      // Undo must restore 'cursor-0', not the intermediate 'cursor-1'
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(undone.nextCursorByFilter[key]).toBe('cursor-0')
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(redone.nextCursorByFilter[key]).toBe('cursor-2')
+    })
+
     it('keeps one undo record and restores cursors across partial failure in a multi-bucket confirmation', () => {
       const hub = entity('PreviewHub')
       const outNeighbor = entity('OutDish')

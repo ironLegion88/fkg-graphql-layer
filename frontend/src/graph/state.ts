@@ -830,8 +830,9 @@ export function graphWorkspaceReducer(
         topUndo !== undefined &&
         topUndo.requestId !== undefined &&
         topUndo.requestId === action.requestId
+      const cursorChanged = previousCursor !== nextCursor
       const nextStack = shouldMergeWithTop
-        ? hasChanges || previousCursor !== nextCursor || confirmedChanged
+        ? hasChanges || cursorChanged || confirmedChanged
           ? {
               undoStack: [
                 ...state.undoRedoStack.undoStack.slice(0, -1),
@@ -840,7 +841,7 @@ export function graphWorkspaceReducer(
               redoStack: [],
             }
           : state.undoRedoStack
-        : pushHistory && (hasChanges || confirmedChanged)
+        : pushHistory && (hasChanges || cursorChanged || confirmedChanged)
           ? pushUndoExpansion(state.undoRedoStack, recordWithCursor)
           : state.undoRedoStack
       const nextCursors = withCursorValue(state.nextCursorByFilter, cursorKey, nextCursor)
