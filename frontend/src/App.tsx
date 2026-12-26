@@ -478,6 +478,8 @@ function App() {
   }
 
   async function inspectEntity(entity: GraphEntity) {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
@@ -964,6 +966,8 @@ function App() {
   }, [invalidateInFlightRequests, dispatch])
 
   const handleDrillDownToClass = async (classIri: string) => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
@@ -1113,6 +1117,8 @@ function App() {
   }
 
   function handleHighlightPath(path: GraphPath) {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
     dispatch({ type: 'HIGHLIGHT_PATH', path })
     setCenterViewMode('canvas')
