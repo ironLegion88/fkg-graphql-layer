@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import gc
 import time
 from collections import Counter
+from pathlib import Path
 
 from api.graphql_schema import schema
 from domain.models import (
@@ -24,8 +26,11 @@ from tests.real_store import (
     HUB_IRI,
     NODE_A_IRI,
     NODE_Z_IRI,
+    SHARED_NEIGHBOR_IRIS,
     TAIL_HUB_IRI,
+    WINE,
     load_wine_profile,
+    open_graph_repository,
     real_graph_repository,
     real_semantic_repository,
     real_store_root,
@@ -318,3 +323,76 @@ async def test_graphql_list_classes_honors_expired_deadline(
     )
 
     assert _error_code(result) == "TIMEOUT"
+
+
+async def test_compare_entities_returns_exact_sorted_results(
+    real_graph_repository,
+) -> None:
+    rdf_type = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+    rdfs_label = "http://www.w3.org/2000/01/rdf-schema#label"
+    rdfs_comment = "http://www.w3.org/2000/01/rdf-schema#comment"
+
+    result = await real_graph_repository.compare_entities(COMP_A_IRI, COMP_B_IRI)
+
+    assert result.common_types == (f"{WINE}Wine",)
+    assert result.unique_types_a == (f"{WINE}RedWine",)
+    assert result.unique_types_b == (f"{WINE}WhiteWine",)
+    assert result.common_properties == tuple(
+        sorted((rdf_type, rdfs_label, f"{WINE}locatedIn"))
+    )
+    assert result.unique_properties_a == (rdfs_comment,)
+    assert result.unique_properties_b == (f"{WINE}hasMaker",)
+    assert [entity.id for entity in result.shared_neighbors] == sorted(
+        SHARED_NEIGHBOR_IRIS
+    )
+
+
+async def test_compare_entities_samples_and_reports_truncation(
+    real_store_root: Path,
+) -> None:
+    base_profile = load_wine_profile()
+    limits = base_profile.limits.model_copy(update={"compare_sample": 3})
+    profile = base_profile.model_copy(update={"limits": limits})
+    repository = open_graph_repository(real_store_root, profile)
+    try:
+        result = await repository.compare_entities(COMP_A_IRI, COMP_B_IRI)
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(result.shared_neighbors) == 3
+    assert [entity.id for entity in result.shared_neighbors] == sorted(
+        SHARED_NEIGHBOR_IRIS
+    )[:3]
+    assert result.shared_neighbors_total == 10
+    assert result.shared_neighbors_truncated is True
+
+
+async def test_graphql_compare_exposes_shared_neighbor_totals(
+    real_graph_repository,
+    real_semantic_repository,
+) -> None:
+    service = GraphService(real_graph_repository, load_wine_profile())
+    result = await schema.execute(
+        """
+        query BoundedCompare($a: ID!, $b: ID!) {
+          compare(id_a: $a, id_b: $b) {
+            shared_neighbors { id }
+            shared_neighbors_total
+            shared_neighbors_truncated
+          }
+        }
+        """,
+        variable_values={"a": COMP_A_IRI, "b": COMP_B_IRI},
+        context_value={
+            "graph_service": service,
+            "semantic_repository": real_semantic_repository,
+            "role": "operator",
+        },
+    )
+
+    assert result.errors is None, result.errors
+    assert result.data is not None
+    compare_data = result.data["compare"]
+    assert compare_data["shared_neighbors_total"] == 10
+    assert compare_data["shared_neighbors_truncated"] is False
