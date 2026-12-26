@@ -41,6 +41,7 @@ async def test_search_and_relationship_resolvers_use_database_neutral_service() 
             __typename
             id
             label
+            ... on OntologyEntity { kind }
           }
           get_relationships(id: $id) {
             relation
@@ -56,7 +57,12 @@ async def test_search_and_relationship_resolvers_use_database_neutral_service() 
     assert result.errors is None
     assert result.data is not None
     assert result.data["search_entities"] == [
-        {"__typename": "Wine", "id": "wine:demo", "label": "Demo Wine"}
+        {
+            "__typename": "OntologyEntity",
+            "kind": "Wine",
+            "id": "wine:demo",
+            "label": "Demo Wine",
+        }
     ]
     assert {edge["relation"] for edge in result.data["get_relationships"]} == {
         "hasMaker",

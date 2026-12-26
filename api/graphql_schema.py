@@ -506,27 +506,14 @@ def _to_api_expansion_preview(preview: DomainExpansionPreview) -> ExpansionPrevi
     )
 
 
-def _to_api_entity(
-entity: GraphEntity) -> Entity:
+def _to_api_entity(entity: GraphEntity) -> Entity:
     """Convert database-neutral domain objects into stable public GraphQL types."""
-    common = {
-        "id": strawberry.ID(entity.id),
-        "label": entity.label,
-        "description": entity.description,
-    }
-    match entity.kind:
-        case "Wine":
-            return Wine(**common)
-        case "Winery":
-            return Winery(**common)
-        case "Region":
-            return Region(**common)
-        case "Grape":
-            return Grape(**common)
-        case "Unknown":
-            return GenericEntity(**common)
-        case _:
-            return OntologyEntity(kind=entity.kind, **common)
+    return OntologyEntity(
+        id=strawberry.ID(entity.id),
+        label=entity.label,
+        description=entity.description,
+        kind=entity.kind,
+    )
 
 
 def _to_api_relationship(relationship: DomainGraphRelationship) -> GraphRelationship:
@@ -689,17 +676,24 @@ async def _resolve_entity(operation: object) -> Entity:
 class Query:
     """Queries exposed to UI and LLM clients."""
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use get_entity instead.")
     async def get_wine(
         self,
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> Wine:
         with _graphql_error_boundary():
-            entity = await _resolve_entity(_graph_service(info).get_wine(str(id)))
-            if not isinstance(entity, Wine):
-                raise GraphQLError("The requested entity is not a wine", extensions={"code": "NOT_FOUND"})
-            return entity
+            entity = await _graph_service(info).get_wine(str(id))
+            if entity.kind != "Wine":
+                raise GraphQLError(
+                    "The requested entity is not a wine",
+                    extensions={"code": GraphQLErrorCode.NOT_FOUND.value},
+                )
+            return Wine(
+                id=strawberry.ID(entity.id),
+                label=entity.label,
+                description=entity.description,
+            )
 
     @strawberry.field
     async def get_entity(
@@ -710,7 +704,7 @@ class Query:
         with _graphql_error_boundary():
             return await _resolve_entity(_graph_service(info).get_entity(str(id)))
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use search instead.")
     async def search_entities(
         self,
         info: Info[GraphQLContext, None],
@@ -720,7 +714,7 @@ class Query:
             entities = await _graph_service(info).search_entities(query)
             return [_to_api_entity(entity) for entity in entities]
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def get_neighbors(
         self,
         info: Info[GraphQLContext, None],
@@ -730,7 +724,7 @@ class Query:
             entities = await _graph_service(info).get_neighbors(str(id))
             return [_to_api_entity(entity) for entity in entities]
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def get_relationships(
         self,
         info: Info[GraphQLContext, None],
@@ -755,7 +749,7 @@ class Query:
             )
             return _to_api_expansion(expansion)
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def expand(
         self,
         info: Info[GraphQLContext, None],
