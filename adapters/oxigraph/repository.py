@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -1046,13 +1046,11 @@ self, entity_id: str) -> GraphEntity | None:
                 if isinstance(quad.object, Literal):
                     labels.append(quad.object)
 
-        for preferred_language in self._settings.label_languages:
-            for label in labels:
-                if preferred_language == "ANY" or label.language == preferred_language:
-                    return label.value
-        if labels:
-            return labels[0].value
-        return _iri_local_name(entity.value)
+        return _select_preferred_label(
+            [(label.value, label.language) for label in labels],
+            self._settings.label_languages,
+            _iri_local_name(entity.value),
+        )
 
     def _description_for(self, entity: NamedNode) -> str | None:
         desc_predicates = self._profile.labels.description_predicates
@@ -1065,6 +1063,20 @@ self, entity_id: str) -> GraphEntity | None:
                 if isinstance(quad.object, Literal):
                     return quad.object.value
         return None
+
+
+def _select_preferred_label(
+    labels: Sequence[tuple[str, str | None]],
+    preferred_languages: Sequence[str],
+    fallback: str,
+) -> str:
+    for preferred_language in preferred_languages:
+        for value, language in labels:
+            if preferred_language == "ANY" or language == preferred_language:
+                return value
+    if labels:
+        return labels[0][0]
+    return fallback
 
 
 def _iri_local_name(iri: str) -> str:
