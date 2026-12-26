@@ -37,6 +37,7 @@ import {
   setAutoSaveEnabled,
   parseDeepLink,
   updateBrowserUrl,
+  checkCompatibility,
   checkDeepLinkCompatibility,
   type DeepLinkState,
   type ExplorerSession,
@@ -100,6 +101,7 @@ function App() {
   )
   const autoSaveSuspendedRef = useRef(false)
   const pendingDeepLinkRef = useRef<DeepLinkState | null>(null)
+  const pendingRestoredSessionRef = useRef<ExplorerSession | null>(null)
   const dispatch = useCallback((action: GraphWorkspaceAction) => {
     if (isGraphMutationAction(action)) {
       autoSaveSuspendedRef.current = false
@@ -274,6 +276,7 @@ function App() {
     // Otherwise, auto-restore active session from browser storage if present (SE-002)
     const saved = loadFromLocalStorage()
     if (saved && Object.keys(saved.entities).length > 0) {
+      pendingRestoredSessionRef.current = saved
       dispatch({ type: 'RESTORE_SESSION', session: saved, source: 'auto' })
       if (saved.layout_name) setLayoutName(saved.layout_name)
       if (saved.direction) setDirection(saved.direction)
@@ -290,17 +293,34 @@ function App() {
     }
   }, [])
 
-  // Check pending deep link compatibility once the active profile finishes loading
+  // Check pending deep link or auto-restored session compatibility once the active profile loads
   useEffect(() => {
-    if (!profile || !pendingDeepLinkRef.current) return
-    const deepLink = pendingDeepLinkRef.current
-    pendingDeepLinkRef.current = null
-    const warnings = checkDeepLinkCompatibility(deepLink, profile, profile.build_id)
-    if (warnings.length > 0) {
-      rawDispatch({
-        type: 'APPEND_NOTICE',
-        notice: warnings.join(' '),
-      })
+    if (!profile) return
+
+    if (pendingDeepLinkRef.current) {
+      const deepLink = pendingDeepLinkRef.current
+      pendingDeepLinkRef.current = null
+      const warnings = checkDeepLinkCompatibility(deepLink, profile, profile.build_id)
+      if (warnings.length > 0) {
+        rawDispatch({
+          type: 'APPEND_NOTICE',
+          notice: warnings.join(' '),
+        })
+      }
+      return
+    }
+
+    if (pendingRestoredSessionRef.current) {
+      const saved = pendingRestoredSessionRef.current
+      pendingRestoredSessionRef.current = null
+      const compat = checkCompatibility(saved, profile, profile.build_id)
+      const messages = [...compat.errors, ...compat.warnings]
+      if (messages.length > 0) {
+        rawDispatch({
+          type: 'APPEND_NOTICE',
+          notice: messages.join(' '),
+        })
+      }
     }
   }, [profile])
 
@@ -903,6 +923,8 @@ function App() {
   }
 
   const resetGraph = useCallback(() => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
     dispatch({ type: 'RESET_GRAPH' })
     updateBrowserUrl({})
@@ -910,6 +932,8 @@ function App() {
 
   const handleRestoreSession = useCallback(
     (session: ExplorerSession) => {
+      pendingDeepLinkRef.current = null
+      pendingRestoredSessionRef.current = null
       invalidateInFlightRequests()
       dispatch({ type: 'RESTORE_SESSION', session, source: 'manual' })
       if (session.layout_name) setLayoutName(session.layout_name)
@@ -929,6 +953,8 @@ function App() {
   )
 
   const handleClearSession = useCallback(() => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
     dispatch({
       type: 'RESET_GRAPH',
