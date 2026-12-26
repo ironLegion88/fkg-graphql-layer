@@ -1,0 +1,149 @@
+"""Traversal hydration, pagination, and bounding tests against a real store."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+from domain.models import (
+    GraphEntity,
+    GraphExpansion,
+    GraphRelationship,
+    TraversalDirection,
+    TraversalOptions,
+)
+from domain.traversal import paginate_relationships
+from tests.real_store import (
+    COMP_A_IRI,
+    COMP_B_IRI,
+    HUB_IRI,
+    TAIL_HUB_IRI,
+    real_graph_repository,
+    real_store_root,
+)
+
+__all__ = ["real_graph_repository", "real_store_root"]
+
+
+def _reference_expand_pages(
+    center: GraphEntity,
+    relationships: list[GraphRelationship],
+    options: TraversalOptions,
+) -> list[GraphExpansion]:
+    pages: list[GraphExpansion] = []
+    cursor: str | None = None
+    while True:
+        page_options = TraversalOptions(
+            direction=options.direction,
+            relations=options.relations,
+            max_depth=options.max_depth,
+            node_limit=options.node_limit,
+            edge_limit=options.edge_limit,
+            cursor=cursor,
+            include_inferred=options.include_inferred,
+        )
+        page = paginate_relationships(center, relationships, page_options)
+        pages.append(page)
+        if not page.page_info.truncated:
+            break
+        cursor = page.page_info.next_cursor
+        assert cursor is not None
+    return pages
+
+
+async def test_expand_graph_hydrates_lazily_and_caches_predicate_labels(
+    real_graph_repository,
+    monkeypatch,
+) -> None:
+    original_get_entity = real_graph_repository._get_entity
+    original_label_for = real_graph_repository._label_for
+    entity_calls: list[str] = []
+    label_calls: list[str] = []
+
+    def counting_get_entity(entity_id: str):
+        entity_calls.append(entity_id)
+        return original_get_entity(entity_id)
+
+    def counting_label_for(node):
+        label_calls.append(node.value)
+        return original_label_for(node)
+
+    monkeypatch.setattr(real_graph_repository, "_get_entity", counting_get_entity)
+    monkeypatch.setattr(real_graph_repository, "_label_for", counting_label_for)
+
+    expansion = await real_graph_repository.expand_graph(
+        HUB_IRI,
+        TraversalOptions(node_limit=5, edge_limit=5),
+    )
+
+    assert len(expansion.nodes) == 5
+    assert len(expansion.relationships) == 5
+    assert len(entity_calls) <= 7
+    per_predicate = Counter(label_calls)
+    assert all(count <= 1 for count in per_predicate.values()), per_predicate
+
+
+async def test_expand_graph_pages_match_eager_reference(real_graph_repository) -> None:
+    for center_iri in (HUB_IRI, COMP_A_IRI, COMP_B_IRI):
+        options = TraversalOptions(node_limit=4, edge_limit=4)
+        center = await real_graph_repository.get_entity(center_iri)
+        assert center is not None
+        all_relationships = real_graph_repository._get_relationships(
+            center_iri,
+            options,
+            apply_limit=False,
+        )
+        expected_pages = _reference_expand_pages(center, all_relationships, options)
+
+        actual_pages: list[GraphExpansion] = []
+        cursor: str | None = None
+        while True:
+            page = await real_graph_repository.expand_graph(
+                center_iri,
+                TraversalOptions(
+                    node_limit=options.node_limit,
+                    edge_limit=options.edge_limit,
+                    cursor=cursor,
+                ),
+            )
+            actual_pages.append(page)
+            if not page.page_info.truncated:
+                break
+            cursor = page.page_info.next_cursor
+            assert cursor is not None
+
+        assert len(actual_pages) == len(expected_pages)
+        for actual, expected in zip(actual_pages, expected_pages, strict=True):
+            assert [n.id for n in actual.nodes] == [n.id for n in expected.nodes]
+            assert [
+                (r.source.id, r.target.id, r.relation) for r in actual.relationships
+            ] == [
+                (r.source.id, r.target.id, r.relation) for r in expected.relationships
+            ]
+            assert actual.page_info.truncated == expected.page_info.truncated
+
+
+async def test_expand_graph_skips_trailing_unhydratable_neighbors(
+    real_graph_repository,
+) -> None:
+    pages: list[GraphExpansion] = []
+    cursor: str | None = None
+    while True:
+        page = await real_graph_repository.expand_graph(
+            TAIL_HUB_IRI,
+            TraversalOptions(
+                direction=TraversalDirection.OUTGOING,
+                relations=("adjacentRegion",),
+                node_limit=5,
+                edge_limit=5,
+                cursor=cursor,
+            ),
+        )
+        assert page.relationships, "expansion returned an empty page"
+        pages.append(page)
+        if not page.page_info.truncated:
+            break
+        cursor = page.page_info.next_cursor
+        assert cursor is not None
+
+    assert pages[-1].page_info.truncated is False
+    assert pages[-1].page_info.next_cursor is None
