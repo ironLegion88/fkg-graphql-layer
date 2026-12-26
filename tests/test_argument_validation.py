@@ -165,3 +165,13 @@ async def test_list_classes_returns_iris_in_sorted_order(
     iris = [class_info.iri for class_info in classes]
     assert set(iris) == set(FIXTURE_CLASS_IRIS)
     assert iris == sorted(FIXTURE_CLASS_IRIS)
+
+
+async def test_list_properties_returns_iris_in_sorted_order(
+    real_semantic_repository,
+) -> None:
+    properties = await real_semantic_repository.list_properties(limit=50, offset=0)
+
+    iris = [prop_info.iri for prop_info in properties]
+    assert len(iris) >= 4
+    assert iris == sorted(iris)

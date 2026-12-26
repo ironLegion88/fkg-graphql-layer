@@ -422,6 +422,20 @@ async def test_compare_entities_returns_exact_sorted_results(
     )
 
 
+async def test_get_expansion_preview_honors_expired_deadline(
+    real_graph_repository,
+) -> None:
+    import pytest
+
+    from services.exceptions import GraphTimeoutError
+
+    with pytest.raises(GraphTimeoutError):
+        await real_graph_repository.get_expansion_preview(
+            HUB_IRI,
+            deadline=time.monotonic() - 1.0,
+        )
+
+
 async def test_compare_entities_samples_and_reports_truncation(
     real_store_root: Path,
 ) -> None:
@@ -441,6 +455,24 @@ async def test_compare_entities_samples_and_reports_truncation(
     )[:3]
     assert result.shared_neighbors_total == 10
     assert result.shared_neighbors_truncated is True
+
+
+async def test_compare_entities_exact_sample_limit_is_not_truncated(
+    real_store_root: Path,
+) -> None:
+    base_profile = load_wine_profile()
+    limits = base_profile.limits.model_copy(update={"compare_sample": 10})
+    profile = base_profile.model_copy(update={"limits": limits})
+    repository = open_graph_repository(real_store_root, profile)
+    try:
+        result = await repository.compare_entities(COMP_A_IRI, COMP_B_IRI)
+    finally:
+        del repository
+        gc.collect()
+
+    assert len(result.shared_neighbors) == 10
+    assert result.shared_neighbors_total == 10
+    assert result.shared_neighbors_truncated is False
 
 
 async def test_expand_graph_reads_each_neighbor_once(
