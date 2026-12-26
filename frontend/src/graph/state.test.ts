@@ -1543,5 +1543,64 @@ describe('bounded graph state', () => {
         ),
       ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
     })
+
+    it('keeps a newer subset and its cursor when collapsing an older subset', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+      const keyA = entityFilterCursorKey(hub.id, subsetA)
+      const keyB = entityFilterCursorKey(hub.id, subsetB)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+
+      const collapsedOlder = graphWorkspaceReducer(state, {
+        type: 'COLLAPSE_NODE_EXPANSION',
+        nodeId: 'A1',
+      })
+      expect(collapsedOlder.graph.entities['A1']).toBeUndefined()
+      expect(collapsedOlder.graph.entities['B1']).toBeDefined()
+      expect(collapsedOlder.nextCursorByFilter[keyA]).toBeUndefined()
+      expect(collapsedOlder.nextCursorByFilter[keyB]).toBe('cursor-b')
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          collapsedOlder.nextCursorByFilter,
+          collapsedOlder.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b' }])
+    })
   })
 })

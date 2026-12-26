@@ -1073,10 +1073,28 @@ export function graphWorkspaceReducer(
           notice: 'No expansions found to collapse for the selected node.',
         }
       }
+      const collapsedIndex = state.undoRedoStack.undoStack.indexOf(collapsedRecord)
+      const laterConfirmedEntities = new Set<string>()
+      if (collapsedIndex !== -1) {
+        for (let i = collapsedIndex + 1; i < state.undoRedoStack.undoStack.length; i++) {
+          for (const change of state.undoRedoStack.undoStack[i].confirmedFilterChanges ?? []) {
+            laterConfirmedEntities.add(change.entityId)
+          }
+        }
+      }
       const nextCursors = applyCursorChanges(state.nextCursorByFilter, collapsedRecord, 'undo')
+      const confirmedRecord =
+        collapsedRecord.confirmedFilterChanges && laterConfirmedEntities.size > 0
+          ? {
+              ...collapsedRecord,
+              confirmedFilterChanges: collapsedRecord.confirmedFilterChanges.filter(
+                (change) => !laterConfirmedEntities.has(change.entityId),
+              ),
+            }
+          : collapsedRecord
       const nextConfirmedFilters = applyConfirmedFilterChanges(
         state.confirmedFiltersByEntity,
-        collapsedRecord,
+        confirmedRecord,
         'undo',
       )
       const reconciled = reconcileSelectionAndPins(
