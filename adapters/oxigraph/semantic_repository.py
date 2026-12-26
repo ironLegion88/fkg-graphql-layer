@@ -5,6 +5,7 @@ import math
 import re
 import time
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 from typing import Any, TypeVar
 
 from pyoxigraph import Literal, NamedNode, Store
@@ -68,24 +69,24 @@ _RDF_PROPERTY_IRIS = frozenset({f"{RDF_NS}Property", f"{OWL_NS}FunctionalPropert
 _ONTOLOGY_IRI = f"{OWL_NS}Ontology"
 _DATATYPE_IRI = f"{RDFS_NS}Datatype"
 
-_INTEGER_DATATYPE_IRIS = frozenset(
-    {
-        f"{XSD_NS}integer",
-        f"{XSD_NS}int",
-        f"{XSD_NS}long",
-        f"{XSD_NS}short",
-        f"{XSD_NS}byte",
-        f"{XSD_NS}positiveInteger",
-        f"{XSD_NS}negativeInteger",
-        f"{XSD_NS}nonPositiveInteger",
-        f"{XSD_NS}nonNegativeInteger",
-        f"{XSD_NS}unsignedLong",
-        f"{XSD_NS}unsignedInt",
-        f"{XSD_NS}unsignedShort",
-        f"{XSD_NS}unsignedByte",
-    }
-)
-_FLOAT_DATATYPE_IRIS = frozenset({f"{XSD_NS}float", f"{XSD_NS}double"})
+_INTEGER_BOUNDS: dict[str, tuple[int | None, int | None]] = {
+    f"{XSD_NS}integer": (None, None),
+    f"{XSD_NS}int": (-2_147_483_648, 2_147_483_647),
+    f"{XSD_NS}long": (-9_223_372_036_854_775_808, 9_223_372_036_854_775_807),
+    f"{XSD_NS}short": (-32_768, 32_767),
+    f"{XSD_NS}byte": (-128, 127),
+    f"{XSD_NS}positiveInteger": (1, None),
+    f"{XSD_NS}negativeInteger": (None, -1),
+    f"{XSD_NS}nonPositiveInteger": (None, 0),
+    f"{XSD_NS}nonNegativeInteger": (0, None),
+    f"{XSD_NS}unsignedLong": (0, 18_446_744_073_709_551_615),
+    f"{XSD_NS}unsignedInt": (0, 4_294_967_295),
+    f"{XSD_NS}unsignedShort": (0, 65_535),
+    f"{XSD_NS}unsignedByte": (0, 255),
+}
+_FLOAT32_DATATYPE_IRI = f"{XSD_NS}float"
+_FLOAT32_MAX = 3.4028234663852886e38
+_FLOAT_DATATYPE_IRIS = frozenset({_FLOAT32_DATATYPE_IRI, f"{XSD_NS}double"})
 _DECIMAL_DATATYPE_IRI = f"{XSD_NS}decimal"
 _BOOLEAN_DATATYPE_IRI = f"{XSD_NS}boolean"
 _STRING_DATATYPE_IRIS = frozenset({f"{XSD_NS}string", RDF_LANG_STRING})
@@ -138,21 +139,28 @@ def _normalize_literal_value(
 ) -> str | int | float | bool | None:
     if datatype_iri is None or datatype_iri in _STRING_DATATYPE_IRIS:
         return lexical
-    if datatype_iri in _INTEGER_DATATYPE_IRIS:
+    if datatype_iri in _INTEGER_BOUNDS:
         if not _INT_LEXICAL_RE.fullmatch(lexical):
             return None
         try:
-            return int(lexical)
+            value = int(lexical)
         except (ValueError, OverflowError):
             return None
+        lower, upper = _INTEGER_BOUNDS[datatype_iri]
+        if (lower is not None and value < lower) or (upper is not None and value > upper):
+            return None
+        return value
     if datatype_iri == _DECIMAL_DATATYPE_IRI:
         if not _DECIMAL_LEXICAL_RE.fullmatch(lexical):
             return None
         try:
-            value = float(lexical)
-        except (ValueError, OverflowError):
+            dec = Decimal(lexical)
+            value = float(dec)
+        except (InvalidOperation, ValueError, OverflowError):
             return None
-        return value if math.isfinite(value) else None
+        if not math.isfinite(value) or Decimal(value) != dec:
+            return None
+        return value
     if datatype_iri in _FLOAT_DATATYPE_IRIS:
         if not _FLOAT_LEXICAL_RE.fullmatch(lexical):
             return None
@@ -160,7 +168,11 @@ def _normalize_literal_value(
             value = float(lexical)
         except (ValueError, OverflowError):
             return None
-        return value if math.isfinite(value) else None
+        if not math.isfinite(value):
+            return None
+        if datatype_iri == _FLOAT32_DATATYPE_IRI and abs(value) > _FLOAT32_MAX:
+            return None
+        return value
     if datatype_iri == _BOOLEAN_DATATYPE_IRI:
         return _BOOLEAN_VALUES.get(lexical)
     return None

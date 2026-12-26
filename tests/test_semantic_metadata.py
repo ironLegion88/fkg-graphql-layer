@@ -12,7 +12,10 @@ import pytest
 from pyoxigraph import DefaultGraph, Literal, NamedNode, Quad, RdfFormat, Store
 
 from adapters.oxigraph import OxigraphGraphRepository, OxigraphSettings
-from adapters.oxigraph.semantic_repository import OxigraphSemanticRepository
+from adapters.oxigraph.semantic_repository import (
+    OxigraphSemanticRepository,
+    _normalize_literal_value,
+)
 from api.graphql_schema import schema
 from domain.ontology_profile import load_ontology_profile
 from domain.semantic_models import TypedValue
@@ -393,6 +396,10 @@ async def test_literal_normalization_strict_xsd_rules(tmp_path: Path) -> None:
         ("bad_alpha", "abc", f"{XSD}integer"),
         ("dec_ok", "12.50", f"{XSD}decimal"),
         ("dec_exp_bad", "1e5", f"{XSD}decimal"),
+        ("dec_precision_loss", "12345678901234567890.01", f"{XSD}decimal"),
+        ("dec_non_dyadic", "0.1", f"{XSD}decimal"),
+        ("flt_ok", "1.5", f"{XSD}float"),
+        ("flt_out_of_range", "1e40", f"{XSD}float"),
         ("dbl_ok", "2.5e2", f"{XSD}double"),
         ("dbl_nan", "NaN", f"{XSD}double"),
         ("dbl_inf", "INF", f"{XSD}double"),
@@ -430,6 +437,12 @@ async def test_literal_normalization_strict_xsd_rules(tmp_path: Path) -> None:
     assert by_pred[f"{EX}bad_alpha"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dec_ok"].normalized_value == 12.5  # type: ignore[union-attr]
     assert by_pred[f"{EX}dec_exp_bad"].normalized_value is None  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_precision_loss"].normalized_value is None  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_precision_loss"].lexical_form == "12345678901234567890.01"  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_non_dyadic"].normalized_value is None  # type: ignore[union-attr]
+    assert by_pred[f"{EX}dec_non_dyadic"].lexical_form == "0.1"  # type: ignore[union-attr]
+    assert by_pred[f"{EX}flt_ok"].normalized_value == 1.5  # type: ignore[union-attr]
+    assert by_pred[f"{EX}flt_out_of_range"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dbl_ok"].normalized_value == 250.0  # type: ignore[union-attr]
     assert by_pred[f"{EX}dbl_nan"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}dbl_inf"].normalized_value is None  # type: ignore[union-attr]
@@ -439,6 +452,55 @@ async def test_literal_normalization_strict_xsd_rules(tmp_path: Path) -> None:
     assert by_pred[f"{EX}bool_zero"].normalized_value is False  # type: ignore[union-attr]
     assert by_pred[f"{EX}bool_bad"].normalized_value is None  # type: ignore[union-attr]
     assert by_pred[f"{EX}unknown_dt"].normalized_value is None  # type: ignore[union-attr]
+
+
+def test_normalize_literal_value_enforces_xsd_bounds_and_exact_decimal() -> None:
+    out_of_range_cases = [
+        ("2147483648", f"{XSD}int"),
+        ("-2147483649", f"{XSD}int"),
+        ("9223372036854775808", f"{XSD}long"),
+        ("-9223372036854775809", f"{XSD}long"),
+        ("32768", f"{XSD}short"),
+        ("-32769", f"{XSD}short"),
+        ("999", f"{XSD}byte"),
+        ("-129", f"{XSD}byte"),
+        ("0", f"{XSD}positiveInteger"),
+        ("5", f"{XSD}negativeInteger"),
+        ("1", f"{XSD}nonPositiveInteger"),
+        ("-1", f"{XSD}nonNegativeInteger"),
+        ("-1", f"{XSD}unsignedLong"),
+        ("18446744073709551616", f"{XSD}unsignedLong"),
+        ("4294967296", f"{XSD}unsignedInt"),
+        ("-1", f"{XSD}unsignedInt"),
+        ("65536", f"{XSD}unsignedShort"),
+        ("-1", f"{XSD}unsignedShort"),
+        ("256", f"{XSD}unsignedByte"),
+        ("-1", f"{XSD}unsignedByte"),
+        ("1e40", f"{XSD}float"),
+        ("-1e40", f"{XSD}float"),
+        ("12345678901234567890.01", f"{XSD}decimal"),
+        ("0.1", f"{XSD}decimal"),
+    ]
+    for lexical, datatype_iri in out_of_range_cases:
+        assert _normalize_literal_value(lexical, datatype_iri) is None
+
+    in_range_cases = [
+        ("2147483647", f"{XSD}int", 2_147_483_647),
+        ("-2147483648", f"{XSD}int", -2_147_483_648),
+        ("127", f"{XSD}byte", 127),
+        ("-128", f"{XSD}byte", -128),
+        ("255", f"{XSD}unsignedByte", 255),
+        ("0", f"{XSD}unsignedByte", 0),
+        ("1", f"{XSD}positiveInteger", 1),
+        ("-1", f"{XSD}negativeInteger", -1),
+        ("0", f"{XSD}nonPositiveInteger", 0),
+        ("0", f"{XSD}nonNegativeInteger", 0),
+        ("12.50", f"{XSD}decimal", 12.5),
+        ("3.4028234663852886e38", f"{XSD}float", 3.4028234663852886e38),
+        ("1e40", f"{XSD}double", 1e40),
+    ]
+    for lexical, datatype_iri, expected in in_range_cases:
+        assert _normalize_literal_value(lexical, datatype_iri) == expected
 
 
 async def test_graphql_resource_metadata_exposes_annotation_datatype(
