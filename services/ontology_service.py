@@ -339,13 +339,13 @@ class OntologyService:
         )
 
     def _resolve_profile_iri(self, term: str) -> str:
-        if ":" in term and not term.startswith("http"):
+        if term.lower().startswith(("http://", "https://", "urn:")):
+            return term
+        if ":" in term:
             prefix, local = term.split(":", 1)
             if prefix in self._profile.prefixes.prefixes:
                 return self._profile.prefixes.prefixes[prefix] + local
-        if not term.startswith("http"):
-            return self._profile.prefixes.base_iri + term
-        return term
+        return self._profile.prefixes.base_iri + term
 
     async def _build_overview(
         self,

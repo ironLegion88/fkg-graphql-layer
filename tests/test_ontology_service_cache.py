@@ -556,3 +556,17 @@ async def test_close_bounds_wait_for_shielded_worker() -> None:
         release.set()
 
     assert elapsed < 0.5
+
+
+def test_resolve_profile_iri_treats_urn_and_http_schemes_as_absolute() -> None:
+    profile = load_ontology_profile(Path("config/wine-profile.yaml"))
+    service = OntologyService(_FakeSemanticRepository(), profile, build_id="build-iri")
+
+    assert service._resolve_profile_iri("urn:foo:bar") == "urn:foo:bar"
+    assert service._resolve_profile_iri("URN:FOO:BAR") == "URN:FOO:BAR"
+    assert service._resolve_profile_iri("http://example.org/x") == "http://example.org/x"
+    assert service._resolve_profile_iri("https://example.org/x") == "https://example.org/x"
+    assert (
+        service._resolve_profile_iri("httpItem")
+        == profile.prefixes.base_iri + "httpItem"
+    )
