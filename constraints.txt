@@ -1,0 +1,43 @@
+# Exact versions of every runtime and development dependency, direct and transitive,
+# used by CI and local development:  pip install -e .[dev] -c constraints.txt
+# The version ranges the project accepts are in pyproject.toml; README.md says how to refresh this file.
+annotated-doc==0.0.4
+annotated-types==0.7.0
+anyio==4.14.2
+certifi==2026.6.17
+click==8.4.2
+colorama==0.4.6
+coverage==7.15.2
+cross-web==0.7.0
+fastapi==0.139.0
+graphql-core==3.2.11
+h11==0.16.0
+httpcore==1.0.9
+httptools==0.9.0
+httpx==0.28.1
+idna==3.18
+iniconfig==2.3.0
+owlready2==0.51
+packaging==26.2
+pluggy==1.6.0
+pydantic==2.14.0
+pydantic_core==2.50.0
+Pygments==2.20.0
+pyoxigraph==0.5.9
+pytest-asyncio==1.4.0
+pytest-cov==6.3.0
+pytest==8.4.2
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.2
+python-multipart==0.0.32
+PyYAML==6.0.4
+ruff==0.16.8
+six==1.17.0
+starlette==1.3.1
+strawberry-graphql==0.321.0
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+uvicorn==0.51.0
+uvloop==0.24.0
+watchfiles==1.2.0
+websockets==16.1
