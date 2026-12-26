@@ -284,6 +284,7 @@ function App() {
     const saved = loadFromLocalStorage()
     if (saved && Object.keys(saved.entities).length > 0) {
       pendingRestoredSessionRef.current = saved
+      autoSaveSuspendedRef.current = true
       dispatch({ type: 'RESTORE_SESSION', session: saved, source: 'auto' })
       if (saved.layout_name) setLayoutName(saved.layout_name)
       if (saved.direction) setDirection(saved.direction)
@@ -323,10 +324,13 @@ function App() {
       const compat = checkCompatibility(saved, profile, profile.build_id)
       const messages = [...compat.errors, ...compat.warnings]
       if (messages.length > 0) {
+        autoSaveSuspendedRef.current = true
         rawDispatch({
           type: 'APPEND_NOTICE',
           notice: messages.join(' '),
         })
+      } else {
+        autoSaveSuspendedRef.current = false
       }
     }
   }, [profile])

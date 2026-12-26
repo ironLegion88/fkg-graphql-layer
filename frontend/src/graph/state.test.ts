@@ -1157,6 +1157,7 @@ describe('bounded graph state', () => {
       expect(isGraphMutationAction({ type: 'SELECT_EXISTING_ENTITY', id: a.id })).toBe(false)
       expect(isGraphMutationAction({ type: 'RESTORE_DEEP_LINK', entities: {}, preferredSelectedId: null })).toBe(false)
       expect(isGraphMutationAction({ type: 'APPEND_NOTICE', notice: 'x' })).toBe(false)
+      expect(isGraphMutationAction({ type: 'BEGIN_INSPECT_ENTITY', entity: a, requestId: 1 })).toBe(true)
       expect(isGraphMutationAction({ type: 'UNDO' })).toBe(true)
       expect(isGraphMutationAction({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
       expect(isGraphMutationAction({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)

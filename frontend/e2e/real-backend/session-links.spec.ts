@@ -195,4 +195,111 @@ test.describe('Real-backend Wine sessions & deep links (SE-002, SE-003, OP-009)'
 
     await expect(page.locator('.graph-notice')).toContainText(/build mismatch/i);
   });
+
+  test('auto-restore compatibility warning suspends auto-save until a graph change', async ({
+    page,
+  }) => {
+    const now = '2026-12-07T00:00:00.000Z';
+    const staleSession = {
+      version: '1.0.0',
+      profile_id: 'fkg-wine',
+      build_id: 'stale-build-id-0000',
+      created_at: now,
+      updated_at: now,
+      entities: {
+        [BANCROFT_IRI]: {
+          __typename: 'OntologyEntity',
+          id: BANCROFT_IRI,
+          label: 'Bancroft Chardonnay',
+          description: null,
+          kind: 'Wine',
+        },
+      },
+      relationships: {},
+      selected_id: BANCROFT_IRI,
+      camera: { zoom: 1, pan: { x: 0, y: 0 } },
+      pinned_nodes: [],
+      layout_name: 'breadthfirst',
+      direction: 'BOTH',
+      include_inferred: true,
+    };
+
+    await page.goto('/');
+    await expect(page.locator('.ontology-title')).toContainText('Wine Graph Explorer');
+    await page.evaluate(
+      ({ key, payload }) => {
+        window.localStorage.setItem(key, payload);
+      },
+      { key: STORAGE_KEY_ACTIVE, payload: JSON.stringify(staleSession) },
+    );
+
+    await page.reload();
+    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
+    await expect(page.locator('.graph-notice')).toContainText(/build mismatch/i);
+
+    // Wait longer than the 2-second auto-save debounce: stored build_id must stay untouched.
+    await page.waitForTimeout(2500);
+    const savedBeforeEdit = await page.evaluate((key) => {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as { build_id?: string | null }) : null;
+    }, STORAGE_KEY_ACTIVE);
+    expect(savedBeforeEdit?.build_id).toBe('stale-build-id-0000');
+
+    // Reloading again still shows the warning because auto-save stayed suspended.
+    await page.reload();
+    await expect(page.locator('.graph-notice')).toContainText(/build mismatch/i);
+
+    // Mutate the graph via search selection; auto-save must resume and save the active build.
+    const searchInput = page.locator('input[type="search"]');
+    await searchInput.fill('Forman');
+    const formanItem = page
+      .locator('.entity-result-item')
+      .filter({ has: page.locator('.entity-result-label', { hasText: /^Forman Chardonnay$/ }) });
+    await expect(formanItem).toBeVisible();
+    await formanItem.click();
+    await expect(page.locator('.resource-header .resource-title')).toContainText(
+      'Forman Chardonnay',
+    );
+
+    await page.waitForTimeout(2500);
+    const savedAfterEdit = await page.evaluate((key) => {
+      const raw = window.localStorage.getItem(key);
+      return raw
+        ? (JSON.parse(raw) as { build_id?: string | null; entities?: Record<string, unknown> })
+        : null;
+    }, STORAGE_KEY_ACTIVE);
+    expect(savedAfterEdit?.build_id).not.toBe('stale-build-id-0000');
+    expect(Object.keys(savedAfterEdit?.entities ?? {})).toContain(FORMAN_IRI);
+  });
+
+  test('auto-save resumes after a graph change on a shared deep link', async ({ page }) => {
+    const sharedHash = `#entities=${encodeURIComponent(BANCROFT_IRI)}`;
+    await page.goto(`/${sharedHash}`);
+    await expect(page.locator('.ontology-title')).toContainText('Wine Graph Explorer');
+    await expect(page.locator('.graph-stats')).toContainText('1 nodes');
+
+    // Wait longer than the debounce: auto-save remains suspended on initial load.
+    await page.waitForTimeout(2500);
+    const savedBeforeEdit = await page.evaluate((key) => window.localStorage.getItem(key), STORAGE_KEY_ACTIVE);
+    expect(savedBeforeEdit).toBeNull();
+
+    // Mutate the graph via search selection; auto-save must resume.
+    const searchInput = page.locator('input[type="search"]');
+    await searchInput.fill('Forman');
+    const formanItem = page
+      .locator('.entity-result-item')
+      .filter({ has: page.locator('.entity-result-label', { hasText: /^Forman Chardonnay$/ }) });
+    await expect(formanItem).toBeVisible();
+    await formanItem.click();
+    await expect(page.locator('.resource-header .resource-title')).toContainText(
+      'Forman Chardonnay',
+    );
+
+    await page.waitForTimeout(2500);
+    const savedAfterEdit = await page.evaluate((key) => {
+      const raw = window.localStorage.getItem(key);
+      return raw ? (JSON.parse(raw) as { entities?: Record<string, unknown> }) : null;
+    }, STORAGE_KEY_ACTIVE);
+    expect(Object.keys(savedAfterEdit?.entities ?? {})).toContain(FORMAN_IRI);
+  });
 });
