@@ -24,8 +24,8 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (180 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 189, Playwright 32 mocked + 16 real-backend)
+├── tests/                  pytest (229 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 191, Playwright 32 mocked + 16 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -45,13 +45,14 @@ Not in git and not to be committed: `.venv/`, `.data/`, `frontend/node_modules/`
 
 ```text
 HTTP POST /graphql
-  → main.py get_graphql_context            (injects graph_service, semantic_repository, active_build_id)
+  → main.py get_graphql_context            (injects graph_service, ontology_service, active_build_id)
   → api/security.py GraphQLSafetyExtension (deadline, depth ≤ 7, fields ≤ 100, 15 s timeout)
   → api/graphql_schema.py Query.<field>    (resolver; maps domain objects to GraphQL types)
   → services/graph_service.py GraphService (validation, limits)      ┐ entity/graph fields
   → adapters/oxigraph/repository.py OxigraphGraphRepository          ┘
-  or, for schema-browsing fields, straight to
-  → adapters/oxigraph/semantic_repository.py OxigraphSemanticRepository
+  or, for schema-browsing fields,
+  → services/ontology_service.py OntologyService (validation, build-keyed caches) ┐
+  → adapters/oxigraph/semantic_repository.py OxigraphSemanticRepository           ┘
   → PyOxigraph Store opened read-only from .data/oxigraph/builds/<id>/store
 ```
 
@@ -72,20 +73,22 @@ The store keeps provenance in named graphs:
 
 | File | Lines | Role | Key symbols and anchors |
 |---|---:|---|---|
-| `main.py` | 148 | App entry | `lifespan` :26 (loads profile, opens store, builds repositories); `get_graphql_context` :57; `/health` :93; `/health/readiness` :99 |
-| `api/graphql_schema.py` | 1164 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :219; `GraphPath` :232; `_to_api_entity` :504 (still maps Wine/Winery/Region/Grape); `TraversalInput` :192; `SearchInput` :570; role helpers `_graph_service` :601, `_semantic_repository` :608; `_graphql_error_boundary` :656; `class Query` :672; `FKGSchema` :1111; `schema = …` :1131 with `auto_camel_case=False` |
+| `main.py` | 156 | App entry | `lifespan` :27 (loads profile, opens store, builds repositories and services); `get_graphql_context` :64; `/health` :101; `/health/readiness` :107 |
+| `api/graphql_schema.py` | 1157 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :219; `GraphPath` :232; `_to_api_entity` :509 (always emits `OntologyEntity` with `kind`); `TraversalInput` :192; `SearchInput` :570; role helpers `_graph_service` :593, `_ontology_service` :600; `_graphql_error_boundary` :660; `class Query` :676; `FKGSchema` :1104; `schema = …` :1124 with `auto_camel_case=False` |
 | `api/security.py` | 124 | Strawberry extension | `on_operation` :29 (deadline + default role), `on_validate` :38 (depth/field counting, per-branch fragment cycle/DAG guard), `on_execute` :119 (timeout) |
-| `services/graph_service.py` | 225 | Facade used by resolvers | `GraphServiceLimits` :33; `search` :85; `get_expansion_preview` :107; `expand_graph` :135; `expand` :151; `find_path` :162; `compare_entities` :175; `_normalize_traversal` :202 |
+| `services/graph_service.py` | 268 | Facade used by resolvers | `GraphServiceLimits` :38; `search` :95; `get_expansion_preview` :134; `expand_graph` :169; `expand` :185; `find_path` :196; `compare_entities` :209; `_normalize_traversal` :236 |
+| `services/ontology_service.py` | 353 | Schema-browsing service with validation and per-build caches | `OntologyService` :51; `get_resource_metadata` :75; `get_class_info` :86; `get_property_info` :97; `get_class_instances` :108; `list_classes` :127; `list_properties` :149; `get_overview` :171 |
+| `services/validation.py` | 49 | Shared page, list and text length validators | `validate_page` :10; `validate_list_length` :26; `validate_text_length` :39 |
 | `services/exceptions.py` | 87 | Error codes and exceptions | `GraphQLErrorCode` :6 (18 codes); `GraphServiceError` :27; `EntityNotFoundError` :35; `InvalidArgumentError` :41; `InvalidTraversalError` :47; `InvalidCursorError` :53; `InvalidPredicateError` :59; `TraversalLimitError` :65; `PathBudgetExhaustedError` :71; `GraphTimeoutError` :77; `GraphBackendError` :83 |
 | `services/repository_factory.py` | 29 | Chooses the adapter from `GRAPH_BACKEND` | `create_graph_repository` :13 |
 | `services/graph_retrieval.py` | 433 | Legacy GraphDB adapter (Wine-specific, incomplete against the port) | `GraphRetrievalService` :70 |
-| `domain/models.py` | 170 | Frozen dataclasses for the graph API | `GraphEntity` :21; `GraphRelationship` :32; `TraversalOptions` :48; `SearchOptions` :62; `PathOptions` :77; `GraphExpansion` :97; `ExpansionPreview` :112; `GraphPathStep` :118; `GraphPath` :133; `PathStatus` :141; `PathResult` :156; `ComparisonResult` :163 |
+| `domain/models.py` | 172 | Frozen dataclasses for the graph API | `GraphEntity` :21; `GraphRelationship` :32; `TraversalOptions` :48; `SearchOptions` :62; `PathOptions` :77; `GraphExpansion` :97; `ExpansionPreview` :112; `GraphPathStep` :118; `GraphPath` :133; `PathStatus` :141; `PathResult` :156; `ComparisonResult` :163 |
 | `domain/semantic_models.py` | 111 | Dataclasses for schema browsing | `CompactIRI` :22; `ResourceMetadata` :68; `ClassInfo` :83; `PropertyInfo` :98 |
 | `domain/ports.py` | 81 | Protocols the adapters implement | `GraphRepository` :23; `SemanticRepository` :74 |
 | `domain/traversal.py` | 121 | Pagination and opaque cursors | `InvalidCursorValue` :20; `paginate_relationships` :24; `encode_cursor` :80; `decode_cursor_offset` :91 |
-| `domain/ontology_profile.py` | 151 | Pydantic schema of the runtime profile | `OntologyPackage` :116; `load_ontology_profile` :141 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
-| `adapters/oxigraph/repository.py` | 758 | Entity, search, expansion, path, comparison | `_parse_named_node` :48; `OxigraphSettings` :61; `_run_store_call` :119; `_search_entities` :224; `_search` :261; `_get_expansion_preview` :321; `_get_relationships` :371; `_expand_graph` :459; `_find_shortest_path` :477; `_build_graph_path` :604; `_compare_entities` :652; `_kind_for` :714; `_label_for` :723 |
-| `adapters/oxigraph/semantic_repository.py` | 263 | Resource/class/property metadata, lists, overview edges | `_get_resource_metadata` :93; `_get_class_info` :126; `_get_property_info` :164; `_list_classes` :203; `_list_properties` :212; `_get_class_instances` :222; `_get_inter_class_edges` :238 |
+| `domain/ontology_profile.py` | 156 | Pydantic schema of the runtime profile | `LimitsConfig` :97; `OntologyPackage` :119; `load_ontology_profile` :144 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
+| `adapters/oxigraph/repository.py` | 1049 | Entity, search, expansion, path, comparison | `OxigraphSettings` :66; `OxigraphGraphRepository` :96; `_search_entities` :313; `_search` :339; `_get_expansion_preview` :405; `_get_relationships` :562; `_expand_graph` :614; `_find_shortest_path` :735; `_build_graph_path` :880; `_compare_entities` :935; `_kind_for` :1005; `_label_for` :1014 |
+| `adapters/oxigraph/semantic_repository.py` | 383 | Resource/class/property metadata, lists, overview edges | `_get_resource_metadata` :152; `_get_class_info` :208; `_get_property_info` :251; `_list_classes` :295; `_list_properties` :311; `_get_class_instances` :328; `_get_inter_class_edges` :351 |
 | `core/telemetry.py` | 77 | Request logging | `TelemetryMiddleware` :21 |
 
 ### GraphQL queries → code
@@ -94,27 +97,27 @@ The full SDL is in `docs/schema.graphql`. There is no mutation or subscription t
 
 | Query | Resolver (`api/graphql_schema.py`) | Next hop |
 |---|---:|---|
-| `get_wine` | :670 | `GraphService.get_wine` (legacy) |
-| `get_entity` | :682 | `GraphService.get_entity` → `repository._get_entity` |
-| `search_entities` | :691 | `repository._search_entities` (legacy, SPARQL `LIMIT 250`) |
-| `get_neighbors` | :701 | `repository._get_relationships` |
-| `get_relationships` | :711 | `repository._get_relationships` |
-| `expand_graph` | :721 | `GraphService.expand_graph` → `repository._expand_graph` → `domain/traversal.paginate_relationships` |
-| `expand` | :736 | `repository.expand` (legacy; validates predicate against `traversable_predicates`) |
-| `find_path` | :747 | `GraphService.find_path` → `repository._find_shortest_path` (returns `entities`, `relations`, `steps`) |
-| `compare` | :788 | `GraphService.compare_entities` → `repository._compare_entities` |
-| `get_explanation` | :811 | none (stub) |
-| `get_active_profile` | :827 | in-memory profile + `active_build_id` |
-| `get_resource_metadata` | :870 | `semantic_repository._get_resource_metadata` |
-| `get_class_info` | :880 | `semantic_repository._get_class_info` |
-| `list_classes` | :890 | `semantic_repository._list_classes` |
-| `get_property_info` | :901 | `semantic_repository._get_property_info` |
-| `list_properties` | :911 | `semantic_repository._list_properties` |
-| `get_expansion_preview` | :922 | `GraphService.get_expansion_preview` → `repository._get_expansion_preview` (filtered by `direction`, `relations`, `include_inferred`) |
-| `search` | :940 | `GraphService.search` → `repository._search` |
-| `get_build_status` | :951 | reads `store-manifest.json` inside the resolver (defaults missing fields to `"unknown"`) |
-| `get_overview` | :1009 | `semantic_repository.list_classes` + `_get_inter_class_edges` |
-| `get_class_instances` | :1084 | `semantic_repository._get_class_instances` |
+| `get_wine` | :680 | `GraphService.get_wine` (deprecated) |
+| `get_entity` | :699 | `GraphService.get_entity` → `repository._get_entity` |
+| `search_entities` | :708 | `repository._search_entities` (deprecated) |
+| `get_neighbors` | :718 | `repository._get_relationships` (deprecated) |
+| `get_relationships` | :728 | `repository._get_relationships` (deprecated) |
+| `expand_graph` | :738 | `GraphService.expand_graph` → `repository._expand_graph` (lazy hydration & pagination) |
+| `expand` | :753 | `repository.expand` (deprecated; validates predicate against `traversable_predicates`) |
+| `find_path` | :764 | `GraphService.find_path` → `repository._find_shortest_path` (returns `entities`, `relations`, `steps`) |
+| `compare` | :805 | `GraphService.compare_entities` → `repository._compare_entities` (bounded sample of shared neighbours) |
+| `get_explanation` | :830 | none (stub) |
+| `get_active_profile` | :846 | in-memory profile + `active_build_id` |
+| `get_resource_metadata` | :889 | `OntologyService.get_resource_metadata` → `semantic_repository._get_resource_metadata` |
+| `get_class_info` | :902 | `OntologyService.get_class_info` → `semantic_repository._get_class_info` |
+| `list_classes` | :915 | `OntologyService.list_classes` → `semantic_repository._list_classes` (cached per build) |
+| `get_property_info` | :930 | `OntologyService.get_property_info` → `semantic_repository._get_property_info` |
+| `list_properties` | :943 | `OntologyService.list_properties` → `semantic_repository._list_properties` (cached per build) |
+| `get_expansion_preview` | :958 | `GraphService.get_expansion_preview` → `repository._get_expansion_preview` (filtered by `direction`, `relations`, `include_inferred`) |
+| `search` | :977 | `GraphService.search` → `repository._search` |
+| `get_build_status` | :991 | reads `store-manifest.json` inside the resolver (defaults missing fields to `"unknown"`) |
+| `get_overview` | :1049 | `OntologyService.get_overview` (cached per build) |
+| `get_class_instances` | :1081 | `OntologyService.get_class_instances` → `semantic_repository._get_class_instances` |
 
 ---
 
@@ -256,7 +259,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (180 in total), so parametrised cases count separately.
+Counts are collected test items (229 in total), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -266,7 +269,7 @@ Counts are collected test items (180 in total), so parametrised cases count sepa
 | `test_oxigraph_semantic_repository.py` | 2 | Real semantic repository |
 | `test_semantic_graphql.py` | 16 | Real repositories through GraphQL |
 | `test_relationship_provenance.py` | 5 | Mostly real repository through GraphQL |
-| `test_graphql_schema.py` | 8 | `FakeGraphRepository` (`tests/fakes.py`) |
+| `test_graphql_schema.py` | 11 | `FakeGraphRepository` (`tests/fakes.py`) |
 | `test_graph_service.py` | 11 | `FakeGraphRepository` |
 | `test_paths_comparisons.py` | 2 | `FakeGraphRepository` only |
 | `test_graphql_safety.py` | 6 | Fake service; role injected into the context; DAG/cycle fragment guards |
@@ -285,16 +288,21 @@ Counts are collected test items (180 in total), so parametrised cases count sepa
 | `test_schema_snapshot.py` | 1 | `docs/schema.graphql` equals `schema.as_str()` |
 | `test_store_lifecycle.py` | 2 | Lifecycle functions on fake build directories |
 | `test_ontology_profile.py` | 5 | Profile and spike manifest loading |
-| `test_convert_fkg_recipes.py` | 3 | Deterministic FKG recipe converter and `tmp_path` build |
+| `test_convert_fkg_recipes.py` | 5 | Deterministic FKG recipe converter and `tmp_path` build |
 | `test_repository_factory.py` | 6 | Backend selection |
 | `test_backend_comparison.py` | 2 | Pure comparison helpers |
 | `test_semantic_models.py` | 4 | Dataclasses |
 | `test_generate_wine_labels.py` | 2 | Label script |
 | `shared/test_conformance.py` | 9 | Response key shapes vs `shared/graphql_fixtures.py` |
+| `test_search_bounds.py` | 6 | Search label/IRI matching and paging on a real temporary store |
+| `test_traversal_bounds.py` | 13 | Lazy hub paging, path budget, deadlines and bounded comparison on a real temporary store |
+| `test_argument_validation.py` | 18 | Limit, offset, list-length and query-length validation |
+| `test_ontology_service.py` | 3 | Sorted class lists and SPARQL aggregate counts |
+| `test_ontology_service_cache.py` | 4 | Build-keyed overview/list caching and interrupted fills |
 
 `tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
 
-### Frontend unit tests (vitest, 189 tests in 19 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 191 tests in 19 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts` with 21 tests, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 
@@ -351,8 +359,9 @@ All of `docs/` together is about 10,000 lines. Open a document only for the reas
 | Document | Lines | Open it for | Trust |
 |---|---:|---|---|
 | `docs/project-status-2026-11-21.md` | 918 | Known defects by root cause, requirement status, CI and branch facts | Code-verified on that date; each finding is labelled executed / read / not verified |
+| `docs/architecture-audit-2026-12-19.md` | 572 | Whether the design and the plan are right: scope, measured latencies, recommendations, proposed roadmap | Dated record; each finding carries an evidence label. Raw measurement outputs are not in the repository |
 | `docs/ontology-graph-explorer-requirements.md` | 1510 | The normative requirement text behind an ID such as `GE-006` | Authoritative for intent |
-| `docs/schema.graphql` | 342 | The API contract | Generated; regenerate if in doubt |
+| `docs/schema.graphql` | 344 | The API contract | Generated; regenerate if in doubt |
 | `docs/sprint-2-implementation-plan.md` | 378 | Batch scope and exit gates | Plan, not status. Names a branch that never existed |
 | `docs/sprint-3-implementation-plan.md` | 209 | Planned Ontodia prototype | Plan; several paths in it do not exist |
 | `docs/ontology-graph-explorer-implementation-plan.md` | 1395 | Long-range phase plan | Plan |
@@ -360,11 +369,11 @@ All of `docs/` together is about 10,000 lines. Open a document only for the reas
 | `docs/sprint-2-completion-report.md`, `docs/sprint-1-completion-report.md` | 95, 449 | What was claimed | Do not treat as status |
 | `docs/project-status-2026-09-10.md`, `-09-14.md` | 557, 720 | Earlier snapshots | Superseded |
 | `docs/reasoner-adr.md`, `docs/adr/0001-dual-graph-renderer.md` | 39, 84 | Why HermiT; why Cytoscape plus cosmos.gl | Decisions |
-| `docs/deployment-model.md` | 56 | Process model for the embedded store | Partly inaccurate on rollback |
+| `docs/deployment-model.md` | 56 | Process model for the embedded store | Corrected 2026-12-19 (store path, restart cost, multi-worker builds) |
 | `docs/benchmarks/*.md` | 231, 117 | July parity and renderer measurements | Not reproducible at this commit |
 | `docs/owl-store-migration-*.md` | 392–824 | The July move from GraphDB to PyOxigraph | Historical |
 | `README.md` | 190 | Human quick start, honest status, API examples | Updated for slice 2 status and test counts |
-| `docs/next-steps.md` | 111 | Milestones, merge policy, remediation still to do, open decisions, long-run objectives | Updated as work lands |
+| `docs/next-steps.md` | 126 | Milestones, merge policy, remediation still to do, open decisions, long-run objectives | Updated as work lands |
 | `docs/spikes/2026-12-07-fkg-recipes.md` | 144 | Recipe spike mapping, executed latencies, and live defect findings | Code- and run-verified on 2026-12-07 |
 | `frontend/README.md` | 75 | — | The unmodified Vite template |
 

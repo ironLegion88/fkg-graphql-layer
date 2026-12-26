@@ -2,6 +2,9 @@ import { buildSchema, execute, Kind, parse, validate } from 'graphql'
 import type { FieldNode, OperationDefinitionNode } from 'graphql'
 import { describe, expect, it } from 'vitest'
 import sdl from '../../../docs/schema.graphql?raw'
+import pathBuilderSource from '../exploration/PathBuilder.tsx?raw'
+import entityComparisonSource from '../exploration/EntityComparison.tsx?raw'
+import commandPaletteSource from '../navigation/CommandPalette.tsx?raw'
 import { mockEntities, mockGraphQLResponse } from '../testing/mockGraphQL'
 import { graphDocuments } from './graph'
 
@@ -10,7 +13,6 @@ const iri = mockEntities.recipeBiryani.id
 
 const variableTable: Record<keyof typeof graphDocuments, Record<string, unknown>> = {
   GetActiveProfile: {},
-  SearchEntities: { query: 'biryani' },
   ExpandGraph: { id: iri, direction: 'BOTH', includeInferred: true },
   ListClasses: { limit: 10, offset: 0 },
   ListProperties: { limit: 10, offset: 0 },
@@ -60,5 +62,41 @@ describe('frontend documents against the API contract', () => {
     expect(result.errors).toBeUndefined()
     const expected = Object.fromEntries(rootFields(document).map((key) => [key, data[key]]))
     expect(withoutTypename(result.data)).toEqual(withoutTypename(expected))
+  })
+
+  it('avoids legacy query fields in graph documents', () => {
+    const legacyFields = new Set([
+      'get_wine',
+      'search_entities',
+      'get_neighbors',
+      'get_relationships',
+      'expand',
+    ])
+    const offendingDocuments = Object.entries(graphDocuments)
+      .filter(([, document]) => {
+        const operation = parse(document).definitions.find(
+          (definition): definition is OperationDefinitionNode =>
+            definition.kind === Kind.OPERATION_DEFINITION,
+        )
+        return (operation?.selectionSet.selections ?? []).some(
+          (selection) => selection.kind === Kind.FIELD && legacyFields.has(selection.name.value),
+        )
+      })
+      .map(([name]) => name)
+
+    expect(offendingDocuments).toEqual([])
+  })
+
+  it('avoids legacy searchEntities imports in panels', () => {
+    const legacyImport = /import\s*\{[^}]*\bsearchEntities\b[^}]*\}\s*from\s*['"]\.\.\/api\/graph['"]/
+    const offendingPanels = [
+      ['PathBuilder.tsx', pathBuilderSource],
+      ['EntityComparison.tsx', entityComparisonSource],
+      ['CommandPalette.tsx', commandPaletteSource],
+    ]
+      .filter(([, source]) => legacyImport.test(source))
+      .map(([filename]) => filename)
+
+    expect(offendingPanels).toEqual([])
   })
 })

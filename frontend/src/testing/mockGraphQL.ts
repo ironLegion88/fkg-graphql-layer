@@ -104,15 +104,14 @@ export function mockGraphQLResponse(
       };
   }
 
-  if (query.includes('SearchEntities') || query.includes('AdvancedSearch')) {
-    const q = (variables.query || '').toLowerCase();
+  if (query.includes('AdvancedSearch')) {
+    const q = (variables.options?.query || variables.query || '').toLowerCase();
     const all = Object.values(mockEntities);
     const matches = all.filter(
       (e) => e.label.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)
     );
     return {
         data: {
-          search_entities: matches,
           search: {
             entities: matches.length > 0 ? matches : all,
             total_matches: matches.length > 0 ? matches.length : all.length,
@@ -442,6 +441,8 @@ export function mockGraphQLResponse(
       unique_properties_a: ['http://foodkg.org/ontology/food#hasIngredient'],
       unique_properties_b: ['http://foodkg.org/ontology/food#pairsWellWith'],
       shared_neighbors: [mockEntities.cuisineHyd],
+      shared_neighbors_total: 1,
+      shared_neighbors_truncated: false,
     };
     return {
         data: {

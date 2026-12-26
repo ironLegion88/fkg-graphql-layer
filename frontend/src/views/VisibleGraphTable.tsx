@@ -27,7 +27,11 @@ import type {
 } from '../interfaces/models'
 import type { ExplorerGraph } from '../graph/state'
 import { relationshipDirectionFor } from './edgeDirection'
+import { ensureTextContrast } from '../accessibility/contrast'
 import './VisibleGraphTable.css'
+
+// Keep in sync with default, hover, focus-visible, and row-selected backgrounds in VisibleGraphTable.css.
+const TABLE_ROW_BACKGROUNDS = ['#ffffff', '#f8fafc', '#f0f9ff', '#e0f2fe'] as const
 
 export type SortColumn =
   | 'source'
@@ -88,7 +92,8 @@ export const VisibleGraphTable: React.FC<VisibleGraphTableProps> = ({
         c.name.toLowerCase() === entity.kind?.toLowerCase() ||
         c.class_iris.includes(entity.id),
     )
-    return match?.color || undefined
+    if (!match?.color) return undefined
+    return ensureTextContrast(match.color, TABLE_ROW_BACKGROUNDS)
   }
 
   // Extract all visible relationships as an array

@@ -1,4 +1,5 @@
 import asyncio
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -59,9 +60,14 @@ class OxigraphSemanticRepository:
     def _parse_compact_iri(self, iri: str) -> CompactIRI:
         return CompactIRI.parse(iri, self._profile.prefixes.prefixes)
 
-    async def _run_store_call(self, fn: Callable[..., _T], *args: Any) -> _T:
+    async def _run_store_call(
+        self,
+        fn: Callable[..., _T],
+        *args: Any,
+        **kwargs: Any,
+    ) -> _T:
         try:
-            return await asyncio.to_thread(fn, *args)
+            return await asyncio.to_thread(fn, *args, **kwargs)
         except GraphServiceError:
             raise
         except TimeoutError as error:
@@ -69,28 +75,86 @@ class OxigraphSemanticRepository:
         except (OSError, SyntaxError, RuntimeError) as error:
             raise GraphBackendError("The graph backend could not complete the request") from error
 
-    async def get_resource_metadata(self, iri: str) -> ResourceMetadata | None:
-        return await self._run_store_call(self._get_resource_metadata, iri)
+    def _check_deadline(self, deadline: float | None) -> None:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("The graph operation timed out")
 
-    async def get_class_info(self, class_iri: str) -> ClassInfo | None:
-        return await self._run_store_call(self._get_class_info, class_iri)
+    async def get_resource_metadata(
+        self,
+        iri: str,
+        deadline: float | None = None,
+    ) -> ResourceMetadata | None:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(self._get_resource_metadata, iri, **kwargs)
 
-    async def get_property_info(self, property_iri: str) -> PropertyInfo | None:
-        return await self._run_store_call(self._get_property_info, property_iri)
+    async def get_class_info(
+        self,
+        class_iri: str,
+        deadline: float | None = None,
+    ) -> ClassInfo | None:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(self._get_class_info, class_iri, **kwargs)
 
-    async def list_classes(self, limit: int = 100, offset: int = 0) -> list[ClassInfo]:
-        return await self._run_store_call(self._list_classes, limit, offset)
+    async def get_property_info(
+        self,
+        property_iri: str,
+        deadline: float | None = None,
+    ) -> PropertyInfo | None:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(self._get_property_info, property_iri, **kwargs)
 
-    async def list_properties(self, limit: int = 100, offset: int = 0) -> list[PropertyInfo]:
-        return await self._run_store_call(self._list_properties, limit, offset)
+    async def list_classes(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[ClassInfo]:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(self._list_classes, limit, offset, **kwargs)
 
-    async def get_class_instances(self, class_iri: str, limit: int = 50) -> list[ResourceMetadata]:
-        return await self._run_store_call(self._get_class_instances, class_iri, limit)
+    async def list_properties(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[PropertyInfo]:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(self._list_properties, limit, offset, **kwargs)
 
-    async def get_inter_class_edges(self, class_iris: set[str], limit: int = 500) -> list[tuple[str, str, str, int]]:
-        return await self._run_store_call(self._get_inter_class_edges, class_iris, limit)
+    async def get_class_instances(
+        self,
+        class_iri: str,
+        limit: int = 50,
+        deadline: float | None = None,
+    ) -> list[ResourceMetadata]:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(
+            self._get_class_instances,
+            class_iri,
+            limit,
+            **kwargs,
+        )
 
-    def _get_resource_metadata(self, iri: str) -> ResourceMetadata | None:
+    async def get_inter_class_edges(
+        self,
+        class_iris: set[str],
+        limit: int = 500,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, int]]:
+        kwargs = {"deadline": deadline} if deadline is not None else {}
+        return await self._run_store_call(
+            self._get_inter_class_edges,
+            class_iris,
+            limit,
+            **kwargs,
+        )
+
+    def _get_resource_metadata(
+        self,
+        iri: str,
+        deadline: float | None = None,
+    ) -> ResourceMetadata | None:
+        self._check_deadline(deadline)
         node = _parse_named_node(iri)
         if not any(self._store.quads_for_pattern(node, None, None, None)) and \
            not any(self._store.quads_for_pattern(None, None, node, None)):
@@ -123,7 +187,30 @@ class OxigraphSemanticRepository:
             build_id=None
         )
 
-    def _get_class_info(self, class_iri: str) -> ClassInfo | None:
+    def _count_class_instances(self, node: NamedNode) -> int:
+        sparql = f"""
+            SELECT (COUNT(*) AS ?n)
+            WHERE {{ ?s <{RDF_TYPE.value}> <{node.value}> }}
+        """
+        for row in self._store.query(sparql, use_default_graph_as_union=True):
+            return int(row["n"].value)
+        return 0
+
+    def _count_property_usages(self, node: NamedNode) -> int:
+        sparql = f"""
+            SELECT (COUNT(*) AS ?n)
+            WHERE {{ ?s <{node.value}> ?o }}
+        """
+        for row in self._store.query(sparql, use_default_graph_as_union=True):
+            return int(row["n"].value)
+        return 0
+
+    def _get_class_info(
+        self,
+        class_iri: str,
+        deadline: float | None = None,
+    ) -> ClassInfo | None:
+        self._check_deadline(deadline)
         node = _parse_named_node(class_iri)
         # Check if it's a class
         is_class = any(self._store.quads_for_pattern(node, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#Class"), None)) or \
@@ -138,7 +225,7 @@ class OxigraphSemanticRepository:
         equivalents.extend([q.subject.value for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_CLASS, node, None) if isinstance(q.subject, NamedNode)])
         disjoints = [q.object.value for q in self._store.quads_for_pattern(node, OWL_DISJOINT_WITH, None, None) if isinstance(q.object, NamedNode)]
         
-        instances = sum(1 for _ in self._store.quads_for_pattern(None, RDF_TYPE, node, None))
+        instances = self._count_class_instances(node)
         
         label = _iri_local_name(class_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
@@ -161,7 +248,12 @@ class OxigraphSemanticRepository:
             restrictions=()
         )
 
-    def _get_property_info(self, property_iri: str) -> PropertyInfo | None:
+    def _get_property_info(
+        self,
+        property_iri: str,
+        deadline: float | None = None,
+    ) -> PropertyInfo | None:
+        self._check_deadline(deadline)
         node = _parse_named_node(property_iri)
         # Check if property
         types = [q.object.value for q in self._store.quads_for_pattern(node, RDF_TYPE, None, None) if isinstance(q.object, NamedNode)]
@@ -176,7 +268,7 @@ class OxigraphSemanticRepository:
         parents = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_SUBPROPERTY_OF, None, None) if isinstance(q.object, NamedNode)]
         children = [q.subject.value for q in self._store.quads_for_pattern(None, RDFS_SUBPROPERTY_OF, node, None) if isinstance(q.subject, NamedNode)]
         
-        usage_count = sum(1 for _ in self._store.quads_for_pattern(None, node, None, None))
+        usage_count = self._count_property_usages(node)
         
         label = _iri_local_name(property_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
@@ -200,42 +292,69 @@ class OxigraphSemanticRepository:
             annotations=()
         )
 
-    def _list_classes(self, limit: int, offset: int) -> list[ClassInfo]:
+    def _list_classes(
+        self,
+        limit: int,
+        offset: int,
+        deadline: float | None = None,
+    ) -> list[ClassInfo]:
+        self._check_deadline(deadline)
         classes = []
         nodes = {q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#Class"), None) if isinstance(q.subject, NamedNode)}
-        for c in list(nodes)[offset:offset+limit]:
-            info = self._get_class_info(c)
+        for c in sorted(nodes)[offset:offset+limit]:
+            self._check_deadline(deadline)
+            info = self._get_class_info(c, deadline=deadline)
             if info:
                 classes.append(info)
         return classes
 
-    def _list_properties(self, limit: int, offset: int) -> list[PropertyInfo]:
+    def _list_properties(
+        self,
+        limit: int,
+        offset: int,
+        deadline: float | None = None,
+    ) -> list[PropertyInfo]:
+        self._check_deadline(deadline)
         props = []
         nodes = {q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#ObjectProperty"), None) if isinstance(q.subject, NamedNode)}
         nodes.update(q.subject.value for q in self._store.quads_for_pattern(None, RDF_TYPE, NamedNode("http://www.w3.org/2002/07/owl#DatatypeProperty"), None) if isinstance(q.subject, NamedNode))
-        for p in list(nodes)[offset:offset+limit]:
-            info = self._get_property_info(p)
+        for p in sorted(nodes)[offset:offset+limit]:
+            self._check_deadline(deadline)
+            info = self._get_property_info(p, deadline=deadline)
             if info:
                 props.append(info)
         return props
 
-    def _get_class_instances(self, class_iri: str, limit: int = 50) -> list[ResourceMetadata]:
+    def _get_class_instances(
+        self,
+        class_iri: str,
+        limit: int = 50,
+        deadline: float | None = None,
+    ) -> list[ResourceMetadata]:
+        self._check_deadline(deadline)
         class_node = _parse_named_node(class_iri)
         results: list[ResourceMetadata] = []
         seen_instances: set[str] = set()
         for quad in self._store.quads_for_pattern(None, RDF_TYPE, class_node, None):
+            self._check_deadline(deadline)
             if isinstance(quad.subject, NamedNode):
                 inst_iri = quad.subject.value
                 if inst_iri not in seen_instances:
                     seen_instances.add(inst_iri)
-                    meta = self._get_resource_metadata(inst_iri)
+                    meta = self._get_resource_metadata(inst_iri, deadline=deadline)
                     if meta:
                         results.append(meta)
                     if len(results) >= limit:
                         break
         return results
 
-    def _get_inter_class_edges(self, class_iris: set[str], limit: int = 500) -> list[tuple[str, str, str, int]]:
+    def _get_inter_class_edges(
+        self,
+        class_iris: set[str],
+        limit: int = 500,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, int]]:
+        self._check_deadline(deadline)
         sparql = """
             SELECT ?sc ?p ?tc (COUNT(*) AS ?cnt)
             WHERE {
@@ -252,6 +371,7 @@ class OxigraphSemanticRepository:
         """
         edges: list[tuple[str, str, str, int]] = []
         for r in self._store.query(sparql, use_default_graph_as_union=True):
+            self._check_deadline(deadline)
             sc = r["sc"].value
             tc = r["tc"].value
             p = r["p"].value
