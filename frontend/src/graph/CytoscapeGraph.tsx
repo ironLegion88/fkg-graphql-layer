@@ -241,6 +241,9 @@ const CytoscapeGraph = forwardRef<GraphRendererHandle, CytoscapeGraphProps>(
 
     function onReady(cy: Core) {
       cyRef.current = cy
+      if (import.meta.env.DEV) {
+        ;(window as Window & { __fkgCy?: Core }).__fkgCy = cy
+      }
 
       // Apply initial pinned status
       cy.nodes().forEach((node) => {
