@@ -121,9 +121,14 @@ class OxigraphGraphRepository:
             return self._profile.prefixes.base_iri + term
         return term
 
-    async def _run_store_call(self, fn: Callable[..., _T], *args: Any) -> _T:
+    async def _run_store_call(
+        self,
+        fn: Callable[..., _T],
+        *args: Any,
+        **kwargs: Any,
+    ) -> _T:
         try:
-            return await asyncio.to_thread(fn, *args)
+            return await asyncio.to_thread(fn, *args, **kwargs)
         except GraphServiceError:
             raise
         except TimeoutError as error:
@@ -162,6 +167,7 @@ class OxigraphGraphRepository:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         return await self._run_store_call(
             self._get_expansion_preview,
@@ -169,17 +175,20 @@ class OxigraphGraphRepository:
             direction,
             relations,
             include_inferred,
+            deadline,
         )
 
     async def get_relationships(
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
+        deadline: float | None = None,
     ) -> list[GraphRelationship]:
         return await self._run_store_call(
             self._get_relationships,
             entity_id,
             options or TraversalOptions(),
+            deadline=deadline,
         )
 
     async def expand_graph(
@@ -200,6 +209,7 @@ class OxigraphGraphRepository:
         relationships = await self.get_relationships(
             entity_id,
             TraversalOptions(relations=(relation,)),
+            deadline=deadline,
         )
         return [
             relationship.target
@@ -209,10 +219,10 @@ class OxigraphGraphRepository:
         ]
 
     async def find_shortest_path(self, source_id: str, target_id: str, options: PathOptions, deadline: float | None = None) -> PathResult:
-        return await self._run_store_call(self._find_shortest_path, source_id, target_id, options)
+        return await self._run_store_call(self._find_shortest_path, source_id, target_id, options, deadline)
 
     async def compare_entities(self, id_a: str, id_b: str, deadline: float | None = None) -> ComparisonResult:
-        return await self._run_store_call(self._compare_entities, id_a, id_b)
+        return await self._run_store_call(self._compare_entities, id_a, id_b, deadline)
 
     def _get_entity(
 self, entity_id: str) -> GraphEntity | None:
@@ -398,6 +408,7 @@ self, entity_id: str) -> GraphEntity | None:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         entity_node = _parse_named_node(entity_id)
         from collections import defaultdict
@@ -406,6 +417,8 @@ self, entity_id: str) -> GraphEntity | None:
 
         if direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
             for quad in self._store.quads_for_pattern(entity_node, None, None, None):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Expansion preview timed out")
                 if not include_inferred and quad.graph_name == INFERRED_GRAPH:
                     continue
                 if isinstance(quad.object, NamedNode) and isinstance(quad.predicate, NamedNode):
@@ -415,6 +428,8 @@ self, entity_id: str) -> GraphEntity | None:
 
         if direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
             for quad in self._store.quads_for_pattern(None, None, entity_node, None):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Expansion preview timed out")
                 if not include_inferred and quad.graph_name == INFERRED_GRAPH:
                     continue
                 if isinstance(quad.subject, NamedNode) and isinstance(quad.predicate, NamedNode):
@@ -724,6 +739,9 @@ self, entity_id: str) -> GraphEntity | None:
         options: PathOptions,
         deadline: float | None = None,
     ) -> PathResult:
+        if deadline is not None and time.monotonic() > deadline:
+            return PathResult(status=PathStatus.TIMEOUT, visited_nodes=0)
+
         if source_id == target_id:
             entity = self._get_entity(source_id)
             if entity is None:
@@ -766,6 +784,8 @@ self, entity_id: str) -> GraphEntity | None:
 
             if options.direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(current_node, None, None, None):
+                    if deadline is not None and time.monotonic() > deadline:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     if (
                         not options.include_inferred
                         and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
@@ -797,6 +817,8 @@ self, entity_id: str) -> GraphEntity | None:
 
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, None, current_node, None):
+                    if deadline is not None and time.monotonic() > deadline:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     if (
                         not options.include_inferred
                         and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
@@ -827,11 +849,17 @@ self, entity_id: str) -> GraphEntity | None:
                             )
 
             for next_id, hop_record in neighbors:
+                if deadline is not None and time.monotonic() > deadline:
+                    return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                 if next_id == target_id:
-                    path = self._build_graph_path(
-                        [*path_ids, next_id],
-                        [*path_hops, hop_record],
-                    )
+                    try:
+                        path = self._build_graph_path(
+                            [*path_ids, next_id],
+                            [*path_hops, hop_record],
+                            deadline=deadline,
+                        )
+                    except TimeoutError:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     return PathResult(
                         status=PathStatus.SUCCESS,
                         path=path,
@@ -839,6 +867,11 @@ self, entity_id: str) -> GraphEntity | None:
                     )
 
                 if next_id not in visited:
+                    if len(visited) >= options.visited_node_limit:
+                        return PathResult(
+                            status=PathStatus.BUDGET_EXHAUSTED,
+                            visited_nodes=len(visited),
+                        )
                     visited.add(next_id)
                     queue.append((next_id, path_ids + [next_id], path_hops + [hop_record]))
 
@@ -848,11 +881,17 @@ self, entity_id: str) -> GraphEntity | None:
         self,
         path_ids: list[str],
         hops: list[tuple[str, str, str, str, TraversalDirection, bool, str]],
+        deadline: float | None = None,
     ) -> GraphPath:
         entity_cache: dict[str, GraphEntity] = {}
         pred_labels: dict[str, str] = {}
 
+        def check_deadline() -> None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Path construction timed out")
+
         def resolve_entity(eid: str) -> GraphEntity:
+            check_deadline()
             if eid not in entity_cache:
                 entity_cache[eid] = self._get_entity(eid) or GraphEntity(
                     id=eid,
@@ -862,6 +901,7 @@ self, entity_id: str) -> GraphEntity | None:
             return entity_cache[eid]
 
         def resolve_pred_label(iri: str) -> str:
+            check_deadline()
             if iri not in pred_labels:
                 pred_labels[iri] = self._label_for(NamedNode(iri))
             return pred_labels[iri]
@@ -940,6 +980,7 @@ self, entity_id: str) -> GraphEntity | None:
         shared_neighbor_ids = neighbors_a.intersection(neighbors_b)
         shared_neighbors = []
         for n_id in shared_neighbor_ids:
+            check_deadline()
             ent = self._get_entity(n_id)
             if ent:
                 shared_neighbors.append(ent)

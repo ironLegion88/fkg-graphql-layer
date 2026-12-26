@@ -82,7 +82,11 @@ class GraphService:
             return []
         return await self._repository.search_entities(normalized_query)
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(
+        self,
+        options: SearchOptions,
+        deadline: float | None = None,
+    ) -> SearchResult:
         normalized_query = options.query.strip()
         if not normalized_query:
             return SearchResult(entities=(), total_matches=0)
@@ -98,7 +102,7 @@ class GraphService:
             kinds=options.kinds,
             require_description=options.require_description
         )
-        return await self._repository.search(bounded_options)
+        return await self._repository.search(bounded_options, deadline=deadline)
 
     async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
         await self.get_entity(entity_id)
@@ -110,6 +114,7 @@ class GraphService:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         await self.get_entity(entity_id)
         requested = [r.strip() for r in relations if r.strip()]
@@ -125,6 +130,7 @@ class GraphService:
             direction,
             normalized_relations,
             include_inferred,
+            deadline=deadline,
         )
 
     async def get_relationships(self, entity_id: str) -> list[GraphRelationship]:

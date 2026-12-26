@@ -60,6 +60,7 @@ class FakeGraphRepository:
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
+        deadline: float | None = None,
     ) -> list[GraphRelationship]:
         traversal = options or TraversalOptions()
         matches = self._matching_relationships(entity_id, traversal)
@@ -108,7 +109,11 @@ class FakeGraphRepository:
             matches.append(relationship)
         return matches
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(
+        self,
+        options: SearchOptions,
+        deadline: float | None = None,
+    ) -> SearchResult:
         # Dummy implementation
         return SearchResult(entities=(), total_matches=0)
 
@@ -118,6 +123,7 @@ class FakeGraphRepository:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         matches = [
             rel

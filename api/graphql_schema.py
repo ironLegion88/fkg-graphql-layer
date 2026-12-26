@@ -10,6 +10,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from enum import Enum
@@ -879,7 +880,10 @@ class Query:
         iri: str,
     ) -> ResourceMetadataType | None:
         with _graphql_error_boundary():
-            meta = await _semantic_repository(info).get_resource_metadata(iri)
+            meta = await _semantic_repository(info).get_resource_metadata(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_resource_metadata(meta)
 
     @strawberry.field
@@ -889,7 +893,10 @@ class Query:
         iri: str,
     ) -> ClassInfoType | None:
         with _graphql_error_boundary():
-            class_info = await _semantic_repository(info).get_class_info(iri)
+            class_info = await _semantic_repository(info).get_class_info(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_class_info(class_info)
 
     @strawberry.field
@@ -900,7 +907,11 @@ class Query:
         offset: int = 0,
     ) -> list[ClassInfoType]:
         with _graphql_error_boundary():
-            classes = await _semantic_repository(info).list_classes(limit, offset)
+            classes = await _semantic_repository(info).list_classes(
+                limit,
+                offset,
+                deadline=info.context.get("deadline"),
+            )
             return [api_cls for c in classes if (api_cls := _to_api_class_info(c)) is not None]
 
     @strawberry.field
@@ -910,7 +921,10 @@ class Query:
         iri: str,
     ) -> PropertyInfoType | None:
         with _graphql_error_boundary():
-            prop_info = await _semantic_repository(info).get_property_info(iri)
+            prop_info = await _semantic_repository(info).get_property_info(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_property_info(prop_info)
 
     @strawberry.field
@@ -921,7 +935,11 @@ class Query:
         offset: int = 0,
     ) -> list[PropertyInfoType]:
         with _graphql_error_boundary():
-            properties = await _semantic_repository(info).list_properties(limit, offset)
+            properties = await _semantic_repository(info).list_properties(
+                limit,
+                offset,
+                deadline=info.context.get("deadline"),
+            )
             return [api_prop for p in properties if (api_prop := _to_api_property_info(p)) is not None]
 
     @strawberry.field
@@ -939,6 +957,7 @@ class Query:
                 TraversalDirection(direction.value),
                 tuple(relations or ()),
                 include_inferred,
+                deadline=info.context.get("deadline"),
             )
             return _to_api_expansion_preview(preview)
 
@@ -950,7 +969,10 @@ class Query:
     ) -> SearchResultType:
         with _graphql_error_boundary():
             domain_options = _to_domain_search_options(options)
-            result = await _graph_service(info).search(domain_options)
+            result = await _graph_service(info).search(
+                domain_options,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_search_result(result)
 
     @strawberry.field
@@ -1020,7 +1042,8 @@ class Query:
             semantic_repo = _semantic_repository(info)
             profile = _graph_service(info).get_active_profile()
 
-            all_classes = await semantic_repo.list_classes(limit=200, offset=0)
+            deadline = info.context.get("deadline")
+            all_classes = await semantic_repo.list_classes(limit=200, offset=0, deadline=deadline)
             sorted_classes = sorted(all_classes, key=lambda c: c.instance_count, reverse=True)[:100]
 
             class_to_color: dict[str, str] = {}
@@ -1065,16 +1088,23 @@ class Query:
                     )
                 )
 
-            raw_edges = await semantic_repo.get_inter_class_edges(class_iris, limit=500)
-            edges = [
-                OverviewEdge(
-                    source_class=sc,
-                    target_class=tc,
-                    predicate=p,
-                    count=cnt,
+            raw_edges = await semantic_repo.get_inter_class_edges(
+                class_iris,
+                limit=500,
+                deadline=deadline,
+            )
+            edges = []
+            for sc, tc, p, cnt in raw_edges:
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Overview timed out")
+                edges.append(
+                    OverviewEdge(
+                        source_class=sc,
+                        target_class=tc,
+                        predicate=p,
+                        count=cnt,
+                    )
                 )
-                for sc, tc, p, cnt in raw_edges
-            ]
 
             total_instances = sum(cl.instance_count for cl in clusters)
             total_relationships = sum(e.count for e in edges)
@@ -1096,7 +1126,11 @@ class Query:
         with _graphql_error_boundary():
             semantic_repo = _semantic_repository(info)
             bounded_limit = max(1, min(limit, 100))
-            instances = await semantic_repo.get_class_instances(class_iri, limit=bounded_limit)
+            instances = await semantic_repo.get_class_instances(
+                class_iri,
+                limit=bounded_limit,
+                deadline=info.context.get("deadline"),
+            )
             return [
                 OntologyEntity(
                     id=strawberry.ID(inst.iri),
