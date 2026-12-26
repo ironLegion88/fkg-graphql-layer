@@ -187,6 +187,24 @@ class OxigraphSemanticRepository:
             build_id=None
         )
 
+    def _count_class_instances(self, node: NamedNode) -> int:
+        sparql = f"""
+            SELECT (COUNT(*) AS ?n)
+            WHERE {{ ?s <{RDF_TYPE.value}> <{node.value}> }}
+        """
+        for row in self._store.query(sparql, use_default_graph_as_union=True):
+            return int(row["n"].value)
+        return 0
+
+    def _count_property_usages(self, node: NamedNode) -> int:
+        sparql = f"""
+            SELECT (COUNT(*) AS ?n)
+            WHERE {{ ?s <{node.value}> ?o }}
+        """
+        for row in self._store.query(sparql, use_default_graph_as_union=True):
+            return int(row["n"].value)
+        return 0
+
     def _get_class_info(
         self,
         class_iri: str,
@@ -207,7 +225,7 @@ class OxigraphSemanticRepository:
         equivalents.extend([q.subject.value for q in self._store.quads_for_pattern(None, OWL_EQUIVALENT_CLASS, node, None) if isinstance(q.subject, NamedNode)])
         disjoints = [q.object.value for q in self._store.quads_for_pattern(node, OWL_DISJOINT_WITH, None, None) if isinstance(q.object, NamedNode)]
         
-        instances = sum(1 for _ in self._store.quads_for_pattern(None, RDF_TYPE, node, None))
+        instances = self._count_class_instances(node)
         
         label = _iri_local_name(class_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
@@ -250,7 +268,7 @@ class OxigraphSemanticRepository:
         parents = [q.object.value for q in self._store.quads_for_pattern(node, RDFS_SUBPROPERTY_OF, None, None) if isinstance(q.object, NamedNode)]
         children = [q.subject.value for q in self._store.quads_for_pattern(None, RDFS_SUBPROPERTY_OF, node, None) if isinstance(q.subject, NamedNode)]
         
-        usage_count = sum(1 for _ in self._store.quads_for_pattern(None, node, None, None))
+        usage_count = self._count_property_usages(node)
         
         label = _iri_local_name(property_iri)
         for q in self._store.quads_for_pattern(node, RDFS_LABEL, None, None):
