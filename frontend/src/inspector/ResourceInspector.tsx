@@ -84,6 +84,7 @@ export const ResourceInspector: React.FC<ResourceInspectorProps> = ({
 
   const isClass =
     metadata.semantic_kind.toLowerCase() === 'class' ||
+    metadata.semantic_kind.toLowerCase() === 'owl_class' ||
     metadata.asserted_types.some((t) => t.toLowerCase().includes('class'))
 
   const isProperty =

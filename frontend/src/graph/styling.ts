@@ -22,6 +22,7 @@ export const defaultCategoryColors: Record<string, string> = {
   pizzabase: '#fc642d',
   country: '#484848',
   class: '#3b82f6',
+  owl_class: '#3b82f6',
   property: '#8b5cf6',
   individual: '#10b981',
   unknown: '#6b7280',
@@ -52,10 +53,13 @@ export function getNodeStyling(
 
   // Determine node shape
   let shape: NodeShape
-  if (kind === 'class' || kind === 'ontologyclass') {
+  if (kind === 'class' || kind === 'ontologyclass' || kind === 'owl_class') {
     shape = 'diamond'
   } else if (
     kind === 'property' ||
+    kind === 'object_property' ||
+    kind === 'datatype_property' ||
+    kind === 'annotation_property' ||
     kind === 'objectproperty' ||
     kind === 'datatypeproperty' ||
     kind === 'annotationproperty'

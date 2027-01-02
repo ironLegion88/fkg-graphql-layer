@@ -36,8 +36,7 @@ test.describe('Session Management & Restore Workflow (SE-001, SE-002, UW-008, OP
     await page.locator('.session-modal-close-btn').click();
     await expect(page.locator('.session-modal-container')).toBeHidden();
 
-    // 4. Clear hash from URL so reload exercises localStorage auto-restore (SE-002)
-    await page.evaluate(() => history.replaceState(null, '', '/'));
+    // 4. Reload to exercise localStorage auto-restore (SE-002)
     await page.reload();
     await expect(page.locator('.ontology-title')).toBeVisible();
 

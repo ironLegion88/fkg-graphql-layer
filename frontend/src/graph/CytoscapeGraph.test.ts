@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildCytoscapeElements, getNodeStyling } from './styling'
+import { syncCytoscapeSelection } from './cytoscapeSelection'
 import type { GraphEntity, GraphRelationship, SemanticCategory } from '../interfaces/models'
 import type { ExplorerGraph } from './state'
 
@@ -58,13 +59,18 @@ describe('Cytoscape Graph Styling (GE-002, RC-001, RC-002)', () => {
       const ontologyClassEntity = createEntity('wine:RegionClass', 'OntologyClass', 'Region')
       const style2 = getNodeStyling(ontologyClassEntity)
       expect(style2.shape).toBe('diamond')
+
+      const owlClassEntity = createEntity('wine:GrapeClass', 'OWL_CLASS', 'Grape')
+      const style3 = getNodeStyling(owlClassEntity)
+      expect(style3.shape).toBe('diamond')
+      expect(style3.color).toBe('#3b82f6')
     })
 
     it('maps properties to rectangle shape', () => {
-      const objProp = createEntity('wine:hasMaker', 'ObjectProperty', 'has maker')
+      const objProp = createEntity('wine:hasMaker', 'OBJECT_PROPERTY', 'has maker')
       expect(getNodeStyling(objProp).shape).toBe('rectangle')
 
-      const dataProp = createEntity('wine:year', 'DatatypeProperty', 'year')
+      const dataProp = createEntity('wine:year', 'DATATYPE_PROPERTY', 'year')
       expect(getNodeStyling(dataProp).shape).toBe('rectangle')
 
       const genericProp = createEntity('wine:prop', 'Property', 'prop')
@@ -146,6 +152,43 @@ describe('Cytoscape Graph Styling (GE-002, RC-001, RC-002)', () => {
       expect(inferredEdge?.data.isInferred).toBe(true)
       expect(inferredEdge?.data.lineStyle).toBe('dashed')
       expect(inferredEdge?.classes).toContain('inferred-edge')
+    })
+  })
+
+  describe('selection sync', () => {
+    it('unselects previous nodes and selects the requested node id', () => {
+      const selected = new Set<string>(['node:a'])
+      const mockCy = {
+        batch(fn: () => void) {
+          fn()
+        },
+        $() {
+          return {
+            unselect() {
+              selected.clear()
+            },
+          }
+        },
+        getElementById(id: string) {
+          const exists = id === 'node:a' || id === 'node:b'
+          return {
+            length: exists ? 1 : 0,
+            selected: () => selected.has(id),
+            select: () => {
+              selected.add(id)
+            },
+          }
+        },
+      }
+
+      syncCytoscapeSelection(mockCy, 'node:b')
+      expect(Array.from(selected)).toEqual(['node:b'])
+
+      syncCytoscapeSelection(mockCy, null)
+      expect(Array.from(selected)).toEqual([])
+
+      syncCytoscapeSelection(mockCy, 'node:missing')
+      expect(Array.from(selected)).toEqual([])
     })
   })
 })

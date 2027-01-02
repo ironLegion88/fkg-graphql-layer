@@ -94,7 +94,7 @@ export function mockGraphQLResponse(
   query: string,
   variables: MockVariables,
   overrides: MockOverrides = {},
-  pathStatus = 'FOUND',
+  pathStatus = 'SUCCESS',
 ): { data: Record<string, unknown> } {
   if (query.includes('GetActiveProfile')) {
     return {
@@ -249,7 +249,7 @@ export function mockGraphQLResponse(
               iri: 'http://foodkg.org/ontology/food#hasIngredient',
               compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasIngredient', prefix: 'food', local_name: 'hasIngredient', namespace: null },
               label: 'has ingredient',
-              property_kind: 'ObjectProperty',
+              property_kind: 'OBJECT_PROPERTY',
               domains: ['http://foodkg.org/ontology/food#Recipe'],
               ranges: ['http://foodkg.org/ontology/food#Ingredient'],
               inverse_of: null,
@@ -264,7 +264,7 @@ export function mockGraphQLResponse(
               iri: 'http://foodkg.org/ontology/food#hasCuisine',
               compact_iri: { full_iri: 'http://foodkg.org/ontology/food#hasCuisine', prefix: 'food', local_name: 'hasCuisine', namespace: null },
               label: 'has cuisine',
-              property_kind: 'ObjectProperty',
+              property_kind: 'OBJECT_PROPERTY',
               domains: ['http://foodkg.org/ontology/food#Recipe'],
               ranges: ['http://foodkg.org/ontology/food#Cuisine'],
               inverse_of: null,
@@ -294,7 +294,7 @@ export function mockGraphQLResponse(
               local_name: iri.split('#').pop() || iri,
               namespace: 'http://foodkg.org/ontology/food#',
             },
-            semantic_kind: isClass ? 'Class' : isProp ? 'Property' : 'NamedIndividual',
+            semantic_kind: isClass ? 'OWL_CLASS' : isProp ? 'OBJECT_PROPERTY' : 'NAMED_INDIVIDUAL',
             asserted_types: [
               isClass
                 ? 'http://www.w3.org/2002/07/owl#Class'
@@ -367,14 +367,14 @@ export function mockGraphQLResponse(
               namespace: 'http://foodkg.org/ontology/food#',
             },
             label: 'has ingredient',
-            property_kind: 'ObjectProperty',
+            property_kind: 'OBJECT_PROPERTY',
             domains: ['http://foodkg.org/ontology/food#Recipe'],
             ranges: ['http://foodkg.org/ontology/food#Ingredient'],
             inverse_of: null,
             equivalent_properties: [],
             sub_properties: [],
             super_properties: [],
-            characteristics: ['Asymmetric'],
+            characteristics: ['http://www.w3.org/2002/07/owl#AsymmetricProperty'],
             usage_count: 2500,
             annotations: [],
           },
@@ -387,14 +387,14 @@ export function mockGraphQLResponse(
         data: {
           get_build_status: {
             build_id: 'ca3f45ba12d4e1892790',
-            status: 'READY',
-            consistency: 'CONSISTENT',
+            status: 'unknown',
+            consistency: 'consistent',
             triple_count: 16263,
             inferred_count: 2456,
             semantic_profile: 'tier-m-indian-food',
-            reasoner_status: 'ACTIVE',
-            reasoner_name: 'rdfs-parity',
-            validation_summary: 'Clean',
+            reasoner_status: 'unknown',
+            reasoner_name: 'hermit',
+            validation_summary: 'unknown',
             unsatisfiable_classes: [],
             unsupported_constructs: [],
             findings: [],
@@ -404,12 +404,12 @@ export function mockGraphQLResponse(
   }
 
   if (query.includes('FindPath') || query.includes('find_path')) {
-    const statusOverride = pathStatus || (overrides.pathStatus as string) || 'FOUND';
+    const statusOverride = pathStatus || (overrides.pathStatus as string) || 'SUCCESS';
     return {
         data: {
           find_path: {
             status: statusOverride,
-            path: statusOverride === 'FOUND' ? {
+            path: statusOverride === 'SUCCESS' ? {
               entities: [mockEntities.recipeBiryani, mockEntities.dishBiryani],
               relations: ['servedAs'],
               steps: [
@@ -452,6 +452,7 @@ export function mockGraphQLResponse(
   }
 
   if (query.includes('GetExplanation') || query.includes('get_explanation')) {
+    // The backend does not provide explanations yet; its resolver returns available: false.
     const handle = variables.handle;
     const unavailable = handle === 'unavailable';
     return {

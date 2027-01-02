@@ -38,14 +38,16 @@
   border: 1px solid #c5dad3;
 }
 
-.resource-kind-badge.class {
+.resource-kind-badge.class,
+.resource-kind-badge.owl_class {
   background: #eef2ff;
   color: #3730a3;
   border-color: #c7d2fe;
 }
 
-.resource-kind-badge.objectproperty,
-.resource-kind-badge.datatypeproperty,
+.resource-kind-badge.object_property,
+.resource-kind-badge.datatype_property,
+.resource-kind-badge.annotation_property,
 .resource-kind-badge.property {
   background: #fdf2f8;
   color: #9d174d;
@@ -53,7 +55,7 @@
 }
 
 .resource-kind-badge.individual,
-.resource-kind-badge.namedindividual {
+.resource-kind-badge.named_individual {
   background: #ecfdf5;
   color: #065f46;
   border-color: #a7f3d0;

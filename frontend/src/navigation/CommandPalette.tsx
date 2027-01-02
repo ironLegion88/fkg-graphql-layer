@@ -84,22 +84,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return items
   }, [filteredActions, searchResults])
 
-  // Global Ctrl+K / Cmd+K listener
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        if (isOpen) {
-          onClose()
-        } else {
-          // If parent is listening, it will open
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
-
   const [prevIsOpen, setPrevIsOpen] = useState(isOpen)
   const [prevItemsLength, setPrevItemsLength] = useState(combinedItems.length)
 

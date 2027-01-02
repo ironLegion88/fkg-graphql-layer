@@ -10,15 +10,20 @@ import {
   collapseNodeExpansion,
   emptyGraph,
   entityFilterCursorKey,
+  executeExpansionTargets,
+  getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
   initialUndoRedoStack,
+  isGraphMutationAction,
   mergeExpansion,
+  planPreviewExpansion,
   pushUndoExpansion,
   redoExpansion,
   relationshipKey,
   relationshipsForEntity,
   removeNode,
+  shouldClearPendingCompatibility,
   undoExpansion,
 } from './state'
 
@@ -770,8 +775,24 @@ describe('bounded graph state', () => {
       expect(state.notice).toBe('More relationships are available for this entity.')
       expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
 
-      // Collapse latest expansion on EntityA leaves earlier OUTGOING cursor intact
-      state = graphWorkspaceReducer(state, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: n2.id })
+      // Collapse a separate later expansion on EntityA: earlier OUTGOING cursor stays intact
+      const nLater = entity('NLater')
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: a,
+          nodes: [nLater],
+          relationships: [relationship(nLater, a, 'relLater')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: { direction: 'INCOMING' },
+      })
+      state = graphWorkspaceReducer(state, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: nLater.id })
       expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-1')
 
       // Add EntityB cursor then remove EntityA -> only EntityA keys are pruned
@@ -816,6 +837,1082 @@ describe('bounded graph state', () => {
       )
       expect(cappedState.nextCursorByFilter[keyB]).toBeUndefined()
       expect(cappedState.notice).toContain('Visible graph limit reached')
+    })
+
+    it('records one undo entry for a multi-bucket preview confirmation', () => {
+      const hub = entity('PreviewHub')
+      const outNeighbor = entity('OutDish')
+      const inNeighbor = entity('InRecipe')
+      const outFilter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const inFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'] }
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [outNeighbor],
+          relationships: [relationship(hub, outNeighbor, 'pairsWellWith')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+        preserveNotice: false,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [inNeighbor],
+          relationships: [relationship(inNeighbor, hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-in-p2' },
+        },
+        requestId: 2,
+        filterOptions: inFilter,
+        preserveNotice: true,
+      })
+
+      expect(Object.keys(state.graph.entities)).toHaveLength(3)
+      expect(Object.keys(state.graph.relationships)).toHaveLength(2)
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
+      expect(Object.keys(undone.graph.relationships)).toHaveLength(0)
+    })
+
+    it('keeps a cursor-only bucket in the same undo step and restores all bucket cursors', () => {
+      const hub = entity('PreviewHub')
+      const existing = entity('ExistingDish')
+      const added = entity('AddedRecipe')
+      const filterA = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const filterB = { direction: 'INCOMING' as const, relations: ['hasCuisine'] }
+      const keyA = entityFilterCursorKey(hub.id, filterA)
+      const keyB = entityFilterCursorKey(hub.id, filterB)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Seed existing node+edge and an initial cursor on filterB
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [existing],
+          relationships: [relationship(hub, existing, 'pairsWellWith')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 1,
+        filterOptions: filterA,
+        pushHistory: false,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      // Bucket 1 adds nothing new, only moves filterA's cursor from null -> 'cursor-a-p2'
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [existing],
+          relationships: [relationship(hub, existing, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-a-p2' },
+        },
+        requestId: 2,
+        filterOptions: filterA,
+      })
+      // Bucket 2 adds a new node and sets filterB's cursor
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [added],
+          relationships: [relationship(added, hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-b-p2' },
+        },
+        requestId: 2,
+        filterOptions: filterB,
+        preserveNotice: true,
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[keyA]).toBe('cursor-a-p2')
+      expect(state.nextCursorByFilter[keyB]).toBe('cursor-b-p2')
+
+      // One undo rolls back BOTH distinct bucket cursors and the added node
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id, existing.id])
+      expect(undone.nextCursorByFilter[keyA]).toBeUndefined()
+      expect(undone.nextCursorByFilter[keyB]).toBeUndefined()
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(redone.nextCursorByFilter[keyA]).toBe('cursor-a-p2')
+      expect(redone.nextCursorByFilter[keyB]).toBe('cursor-b-p2')
+    })
+
+    it('preserves the original previousCursor when merging two updates to the same cursor key', () => {
+      const hub = entity('PreviewHub')
+      const n1 = entity('N1')
+      const n2 = entity('N2')
+      const filter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const key = entityFilterCursorKey(hub.id, filter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Seed initial cursor 'cursor-0'
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [],
+          relationships: [],
+          page_info: { truncated: true, next_cursor: 'cursor-0' },
+        },
+        requestId: 1,
+        filterOptions: filter,
+        pushHistory: false,
+      })
+      expect(state.nextCursorByFilter[key]).toBe('cursor-0')
+
+      // Two updates to the same cursor key within requestId 2: cursor-0 -> cursor-1 -> cursor-2
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [n1],
+          relationships: [relationship(hub, n1, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-1' },
+        },
+        requestId: 2,
+        filterOptions: filter,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [n2],
+          relationships: [relationship(hub, n2, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-2' },
+        },
+        requestId: 2,
+        filterOptions: filter,
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[key]).toBe('cursor-2')
+
+      // Undo must restore 'cursor-0', not the intermediate 'cursor-1'
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(undone.nextCursorByFilter[key]).toBe('cursor-0')
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(redone.nextCursorByFilter[key]).toBe('cursor-2')
+    })
+
+    it('stops multi-bucket expansion before fetching another bucket once node or edge limits are reached', async () => {
+      const hub = entity('Hub')
+      const n1 = entity('N1')
+      const n2 = entity('N2')
+      const n3 = entity('N3')
+      const initialGraph = {
+        entities: { [hub.id]: hub },
+        relationships: {},
+      }
+      const targets = [
+        { filter: { direction: 'OUTGOING' as const, relations: ['r1'] }, cursor: null },
+        { filter: { direction: 'INCOMING' as const, relations: ['r2'] }, cursor: null },
+      ]
+
+      const fetchedNodeLimits: number[] = []
+      await executeExpansionTargets({
+        initialGraph,
+        targets,
+        limits: { maxNodes: 3, maxEdges: 10 },
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          fetchedNodeLimits.push(fetchedNodeLimits.length)
+          if (target.filter.direction === 'OUTGOING') {
+            return {
+              center: hub,
+              nodes: [n1, n2],
+              relationships: [relationship(hub, n1, 'r1'), relationship(hub, n2, 'r1')],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [n3],
+            relationships: [relationship(n3, hub, 'r2')],
+            page_info: { truncated: false, next_cursor: null },
+          }
+        },
+        onExpansion: () => {},
+      })
+      expect(fetchedNodeLimits).toHaveLength(1)
+
+      const fetchedEdgeLimits: number[] = []
+      await executeExpansionTargets({
+        initialGraph: {
+          entities: { [hub.id]: hub, [n1.id]: n1, [n2.id]: n2 },
+          relationships: {},
+        },
+        targets,
+        limits: { maxNodes: 10, maxEdges: 1 },
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          fetchedEdgeLimits.push(fetchedEdgeLimits.length)
+          if (target.filter.direction === 'OUTGOING') {
+            return {
+              center: hub,
+              nodes: [],
+              relationships: [relationship(hub, n1, 'r1')],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [],
+            relationships: [relationship(n2, hub, 'r2')],
+            page_info: { truncated: false, next_cursor: null },
+          }
+        },
+        onExpansion: () => {},
+      })
+      expect(fetchedEdgeLimits).toHaveLength(1)
+    })
+
+    it('keeps one undo record and restores cursors across partial failure in a multi-bucket confirmation', () => {
+      const hub = entity('PreviewHub')
+      const outNeighbor = entity('OutDish')
+      const outFilter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'] }
+      const outKey = entityFilterCursorKey(hub.id, outFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [outNeighbor],
+          relationships: [relationship(hub, outNeighbor, 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-out-p2' },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'EXPANSION_FAILED',
+        requestId: 2,
+        message: 'Second bucket failed.',
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(1)
+      expect(state.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+      expect(state.notice).toBe('Second bucket failed.')
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(Object.keys(undone.graph.entities)).toEqual([hub.id])
+      expect(undone.nextCursorByFilter[outKey]).toBeUndefined()
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(Object.keys(redone.graph.entities)).toHaveLength(2)
+      expect(redone.nextCursorByFilter[outKey]).toBe('cursor-out-p2')
+    })
+
+    it('APPEND_NOTICE keeps existing notice and isGraphMutationAction ignores non-mutating actions', () => {
+      const a = entity('EntityA')
+      const base = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'RESTORE_DEEP_LINK',
+        entities: { [a.id]: a },
+        preferredSelectedId: a.id,
+      })
+      const warned = graphWorkspaceReducer(base, {
+        type: 'APPEND_NOTICE',
+        notice: 'Profile mismatch: expected wine.',
+      })
+      expect(warned.notice).toContain('Loaded 1 entities from shared link.')
+      expect(warned.notice).toContain('Profile mismatch: expected wine.')
+
+      expect(isGraphMutationAction({ type: 'SELECT_EXISTING_ENTITY', id: a.id })).toBe(false)
+      expect(isGraphMutationAction({ type: 'RESTORE_DEEP_LINK', entities: {}, preferredSelectedId: null })).toBe(false)
+      expect(isGraphMutationAction({ type: 'APPEND_NOTICE', notice: 'x' })).toBe(false)
+      expect(isGraphMutationAction({ type: 'BEGIN_INSPECT_ENTITY', entity: a, requestId: 1 })).toBe(true)
+      expect(isGraphMutationAction({ type: 'UNDO' })).toBe(true)
+      expect(isGraphMutationAction({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
+      expect(isGraphMutationAction({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)
+      expect(isGraphMutationAction({ type: 'RESET_GRAPH' })).toBe(true)
+
+      const dummySession: ExplorerSession = {
+        version: '1.0.0',
+        profile_id: 'fkg-wine',
+        build_id: 'b1',
+        created_at: '2026-12-07T00:00:00.000Z',
+        updated_at: '2026-12-07T00:00:00.000Z',
+        entities: { [a.id]: a },
+        relationships: {},
+        selected_id: a.id,
+        camera: { zoom: 1, pan: { x: 0, y: 0 } },
+        pinned_nodes: [],
+        layout_name: 'breadthfirst',
+        direction: 'BOTH',
+        include_inferred: true,
+      }
+      expect(
+        shouldClearPendingCompatibility({ type: 'RESTORE_SESSION', session: dummySession, source: 'auto' }),
+      ).toBe(false)
+      expect(
+        shouldClearPendingCompatibility({ type: 'RESTORE_SESSION', session: dummySession, source: 'manual' }),
+      ).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'SELECT_EXISTING_ENTITY', id: a.id })).toBe(false)
+      expect(shouldClearPendingCompatibility({ type: 'RESTORE_DEEP_LINK', entities: {}, preferredSelectedId: null })).toBe(false)
+      expect(shouldClearPendingCompatibility({ type: 'UNDO' })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'REDO' })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'COLLAPSE_NODE_EXPANSION', nodeId: a.id })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'REMOVE_NODE', nodeId: a.id })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'BEGIN_INSPECT_ENTITY', entity: a, requestId: 1 })).toBe(true)
+      expect(shouldClearPendingCompatibility({ type: 'RESET_GRAPH' })).toBe(true)
+    })
+
+    it('plans subset confirmations and continues confirmed cursors until exhausted or removed', () => {
+      const hub = entity('Hub')
+      const outFilter = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const inFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+
+      const subsetPlan = planPreviewExpansion(
+        [
+          { relation: 'hasCuisine', direction: 'INCOMING' },
+          { relation: 'pairsWellWith', direction: 'OUTGOING' },
+        ],
+        [
+          { relation: 'hasCuisine', direction: 'INCOMING' },
+          { relation: 'pairsWellWith', direction: 'INCOMING' },
+          { relation: 'pairsWellWith', direction: 'OUTGOING' },
+        ],
+        true,
+      )
+      expect(subsetPlan).toEqual({ mode: 'subset', buckets: [outFilter, inFilter] })
+
+      const allPlan = planPreviewExpansion(
+        [{ relation: 'hasCuisine', direction: 'INCOMING' }],
+        [{ relation: 'hasCuisine', direction: 'INCOMING' }],
+        true,
+      )
+      expect(allPlan).toEqual({ mode: 'all', buckets: [] })
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'SET_CONFIRMED_FILTERS',
+        entityId: hub.id,
+        panelFilter,
+        filters: subsetPlan.buckets,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('Dish1')],
+          relationships: [relationship(hub, entity('Dish1'), 'pairsWellWith')],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: outFilter,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 3,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('Recipe1')],
+          relationships: [relationship(entity('Recipe1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-in-p2' },
+        },
+        requestId: 3,
+        filterOptions: inFilter,
+      })
+
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: inFilter, cursor: 'cursor-in-p2' }])
+
+      // Undo clears the confirmed cursor so Load more stops
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, undone.nextCursorByFilter, undone.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // Redo restores the confirmed cursor
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, redone.nextCursorByFilter, redone.confirmedFiltersByEntity),
+      ).toEqual([{ filter: inFilter, cursor: 'cursor-in-p2' }])
+
+      // Exhausting cursor clears Load more
+      const exhausted = graphWorkspaceReducer(
+        redone,
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('Recipe2')],
+            relationships: [relationship(entity('Recipe2'), hub, 'hasCuisine')],
+            page_info: { truncated: false, next_cursor: null },
+          },
+          requestId: redone.latestRequestId,
+          filterOptions: inFilter,
+        },
+      )
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, exhausted.nextCursorByFilter, exhausted.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // Removing the entity clears both cursors and confirmed filters
+      const removed = graphWorkspaceReducer(redone, { type: 'REMOVE_NODE', nodeId: hub.id })
+      expect(removed.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, removed.nextCursorByFilter, removed.confirmedFiltersByEntity),
+      ).toEqual([])
+    })
+
+    it('prefers a newer confirmed subset over an older panel cursor and ignores it when panel filters change', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const changedDirection = { direction: 'OUTGOING' as const, relations: [], includeInferred: true }
+      const changedRelation = { direction: 'BOTH' as const, relations: ['hasIngredient'], includeInferred: true }
+      const changedInferred = { direction: 'BOTH' as const, relations: [], includeInferred: false }
+
+      // Step 1: Expand with panel filter leaving an older panel cursor
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('PanelNode1')],
+          relationships: [relationship(hub, entity('PanelNode1'), 'hasIngredient')],
+          page_info: { truncated: true, next_cursor: 'cursor-panel-p2' },
+        },
+        requestId: 1,
+        filterOptions: panelFilter,
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: panelFilter, cursor: 'cursor-panel-p2' }])
+
+      // Step 2: Confirm a subset under the same panel filter (newer than panel cursor)
+      state = graphWorkspaceReducer(state, {
+        type: 'BEGIN_EXPANSION_REQUEST',
+        requestId: 2,
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('SubsetNode1')],
+          relationships: [relationship(entity('SubsetNode1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-subset-p2' },
+        },
+        requestId: 2,
+        filterOptions: subsetFilter,
+        confirmedFilters: {
+          panelFilterKey: canonicalExpansionFilterKey(panelFilter),
+          filters: [subsetFilter],
+        },
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetFilter, cursor: 'cursor-subset-p2' }])
+
+      // Step 3: Changing direction, relations, or includeInferred ignores the old subset
+      expect(
+        getPendingExpansionTargets(hub.id, changedDirection, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+      expect(
+        getPendingExpansionTargets(hub.id, changedRelation, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+      expect(
+        getPendingExpansionTargets(hub.id, changedInferred, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // If the changed filter itself has a panel cursor, that panel cursor is returned
+      const withChangedCursor = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('OutNode1')],
+            relationships: [relationship(hub, entity('OutNode1'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-out-p2' },
+          },
+          requestId: 3,
+          filterOptions: changedDirection,
+        },
+      )
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          changedDirection,
+          withChangedCursor.nextCursorByFilter,
+          withChangedCursor.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: changedDirection, cursor: 'cursor-out-p2' }])
+
+      // Step 4: Exhausting the confirmed subset does not fall back to the stale panel cursor
+      const exhausted = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 4 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('SubsetNode2')],
+            relationships: [relationship(entity('SubsetNode2'), hub, 'hasCuisine')],
+            page_info: { truncated: false, next_cursor: null },
+          },
+          requestId: 4,
+          filterOptions: subsetFilter,
+        },
+      )
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, exhausted.nextCursorByFilter, exhausted.confirmedFiltersByEntity),
+      ).toEqual([])
+
+      // Step 5: An explicit expansion with the panel filter clears the confirmed subset so the panel cursor wins
+      const explicitPanel = graphWorkspaceReducer(
+        graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 5 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('PanelNode2')],
+            relationships: [relationship(hub, entity('PanelNode2'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-panel-p3' },
+          },
+          requestId: 5,
+          filterOptions: panelFilter,
+          confirmedFilters: null,
+        },
+      )
+      expect(explicitPanel.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          explicitPanel.nextCursorByFilter,
+          explicitPanel.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: panelFilter, cursor: 'cursor-panel-p3' }])
+    })
+
+    it('restores confirmedFiltersByEntity together with cursors on undo, redo, and collapse', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      // Confirm subset A
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a-1' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+      // Confirm subset B
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b-1' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Undo B -> subset A and cursor-a-1 are both restored
+      const undoneB = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, undoneB.nextCursorByFilter, undoneB.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a-1' }])
+
+      // Redo B -> subset B and cursor-b-1 are both restored
+      const redoneB = graphWorkspaceReducer(undoneB, { type: 'REDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, redoneB.nextCursorByFilter, redoneB.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Confirm "all groups" clears confirmed filters; undo restores subset B
+      const allExpanded = graphWorkspaceReducer(
+        graphWorkspaceReducer(redoneB, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 4 }),
+        {
+          type: 'APPLY_EXPANSION',
+          expansion: {
+            center: hub,
+            nodes: [entity('All1')],
+            relationships: [relationship(hub, entity('All1'), 'hasIngredient')],
+            page_info: { truncated: true, next_cursor: 'cursor-all-1' },
+          },
+          requestId: 4,
+          filterOptions: panelFilter,
+          confirmedFilters: null,
+        },
+      )
+      expect(allExpanded.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      const undoneAll = graphWorkspaceReducer(allExpanded, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, undoneAll.nextCursorByFilter, undoneAll.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+
+      // Collapse B restores subset A
+      const collapsedB = graphWorkspaceReducer(redoneB, { type: 'COLLAPSE_NODE_EXPANSION', nodeId: 'B1' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          collapsedB.nextCursorByFilter,
+          collapsedB.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a-1' }])
+
+      // Removing hub clears confirmed filters; undo restores them
+      const removed = graphWorkspaceReducer(redoneB, { type: 'REMOVE_NODE', nodeId: hub.id })
+      expect(removed.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      const undoneRemove = graphWorkspaceReducer(removed, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undoneRemove.nextCursorByFilter,
+          undoneRemove.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b-1' }])
+    })
+
+    it('keeps a newer subset and its cursor when collapsing an older subset', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+      const keyA = entityFilterCursorKey(hub.id, subsetA)
+      const keyB = entityFilterCursorKey(hub.id, subsetB)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+
+      const collapsedOlder = graphWorkspaceReducer(state, {
+        type: 'COLLAPSE_NODE_EXPANSION',
+        nodeId: 'A1',
+      })
+      expect(collapsedOlder.graph.entities['A1']).toBeUndefined()
+      expect(collapsedOlder.graph.entities['B1']).toBeDefined()
+      expect(collapsedOlder.nextCursorByFilter[keyA]).toBeUndefined()
+      expect(collapsedOlder.nextCursorByFilter[keyB]).toBe('cursor-b')
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          collapsedOlder.nextCursorByFilter,
+          collapsedOlder.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetB, cursor: 'cursor-b' }])
+    })
+
+    it('does not push an undo entry when a confirmation changes only confirmedFiltersByEntity', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetFilter = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [],
+          relationships: [],
+          page_info: { truncated: false, next_cursor: null },
+        },
+        requestId: 2,
+        filterOptions: subsetFilter,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetFilter] },
+      })
+
+      expect(state.confirmedFiltersByEntity[hub.id]).toEqual({
+        panelFilterKey: panelKey,
+        filters: [subsetFilter],
+      })
+      expect(state.undoRedoStack.undoStack).toHaveLength(0)
+    })
+
+    it('preserves the original previous confirmedFilters when merging two updates in one request', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const subsetC = { direction: 'OUTGOING' as const, relations: ['hasIngredient'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('C1')],
+          relationships: [relationship(hub, entity('C1'), 'hasIngredient')],
+          page_info: { truncated: true, next_cursor: 'cursor-c' },
+        },
+        requestId: 3,
+        filterOptions: subsetC,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetC] },
+      })
+
+      expect(state.undoRedoStack.undoStack).toHaveLength(2)
+      expect(
+        getPendingExpansionTargets(hub.id, panelFilter, state.nextCursorByFilter, state.confirmedFiltersByEntity),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undone.nextCursorByFilter,
+          undone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a' }])
+
+      const redone = graphWorkspaceReducer(undone, { type: 'REDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          redone.nextCursorByFilter,
+          redone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
+    })
+
+    it('records and undoes confirmedFilters when the first bucket of a multi-bucket confirmation is empty', async () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB0 = { direction: 'OUTGOING' as const, relations: ['hasPairing'], includeInferred: true }
+      const subsetB1 = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+      const confirmedB = { panelFilterKey: panelKey, filters: [subsetB0, subsetB1] }
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      await executeExpansionTargets({
+        initialGraph: state.graph,
+        targets: [
+          { filter: subsetB0, cursor: null },
+          { filter: subsetB1, cursor: null },
+        ],
+        initialCursors: state.nextCursorByFilter,
+        confirmedFilters: confirmedB,
+        isActive: () => true,
+        fetchExpansion: async (target) => {
+          if (target.filter === subsetB0) {
+            return {
+              center: hub,
+              nodes: [],
+              relationships: [],
+              page_info: { truncated: false, next_cursor: null },
+            }
+          }
+          return {
+            center: hub,
+            nodes: [entity('B1')],
+            relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+            page_info: { truncated: true, next_cursor: 'cursor-b1' },
+          }
+        },
+        onExpansion: (exp, { filter }, index, stepConfirmedFilters) => {
+          state = graphWorkspaceReducer(state, {
+            type: 'APPLY_EXPANSION',
+            expansion: exp,
+            requestId: 3,
+            filterOptions: filter,
+            preserveNotice: index > 0,
+            confirmedFilters: stepConfirmedFilters,
+          })
+        },
+      })
+
+      expect(state.graph.entities['B1']).toBeDefined()
+      expect(state.confirmedFiltersByEntity[hub.id]).toEqual(confirmedB)
+
+      const undone = graphWorkspaceReducer(state, { type: 'UNDO' })
+      expect(undone.graph.entities['B1']).toBeUndefined()
+      expect(undone.graph.entities['A1']).toBeDefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undone.nextCursorByFilter,
+          undone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a' }])
+    })
+
+    it('re-links previous confirmedFilters and omits older collapsed records from redo', () => {
+      const hub = entity('Hub')
+      const panelFilter = { direction: 'BOTH' as const, relations: [], includeInferred: true }
+      const subsetA = { direction: 'INCOMING' as const, relations: ['hasCuisine'], includeInferred: true }
+      const subsetB = { direction: 'OUTGOING' as const, relations: ['pairsWellWith'], includeInferred: true }
+      const subsetC = { direction: 'OUTGOING' as const, relations: ['hasIngredient'], includeInferred: true }
+      const panelKey = canonicalExpansionFilterKey(panelFilter)
+
+      let state = graphWorkspaceReducer(initialGraphWorkspaceState, {
+        type: 'BEGIN_INSPECT_ENTITY',
+        entity: hub,
+        requestId: 1,
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 2 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('A1')],
+          relationships: [relationship(entity('A1'), hub, 'hasCuisine')],
+          page_info: { truncated: true, next_cursor: 'cursor-a' },
+        },
+        requestId: 2,
+        filterOptions: subsetA,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetA] },
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 3 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('B1')],
+          relationships: [relationship(hub, entity('B1'), 'pairsWellWith')],
+          page_info: { truncated: true, next_cursor: 'cursor-b' },
+        },
+        requestId: 3,
+        filterOptions: subsetB,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetB] },
+      })
+      state = graphWorkspaceReducer(state, { type: 'BEGIN_EXPANSION_REQUEST', requestId: 4 })
+      state = graphWorkspaceReducer(state, {
+        type: 'APPLY_EXPANSION',
+        expansion: {
+          center: hub,
+          nodes: [entity('C1')],
+          relationships: [relationship(hub, entity('C1'), 'hasIngredient')],
+          page_info: { truncated: true, next_cursor: 'cursor-c' },
+        },
+        requestId: 4,
+        filterOptions: subsetC,
+        confirmedFilters: { panelFilterKey: panelKey, filters: [subsetC] },
+      })
+
+      // (a) Collapse middle subset B1
+      const afterCollapseB = graphWorkspaceReducer(state, {
+        type: 'COLLAPSE_NODE_EXPANSION',
+        nodeId: 'B1',
+      })
+      expect(afterCollapseB.undoRedoStack.redoStack).toHaveLength(0)
+
+      const undoC = graphWorkspaceReducer(afterCollapseB, { type: 'UNDO' })
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undoC.nextCursorByFilter,
+          undoC.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetA, cursor: 'cursor-a' }])
+
+      const undoA = graphWorkspaceReducer(undoC, { type: 'UNDO' })
+      let redone = graphWorkspaceReducer(undoA, { type: 'REDO' })
+      redone = graphWorkspaceReducer(redone, { type: 'REDO' })
+      redone = graphWorkspaceReducer(redone, { type: 'REDO' })
+      expect(redone.graph.entities['B1']).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          redone.nextCursorByFilter,
+          redone.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
+
+      // (b) Collapse oldest subset A1
+      const afterCollapseA = graphWorkspaceReducer(state, {
+        type: 'COLLAPSE_NODE_EXPANSION',
+        nodeId: 'A1',
+      })
+      expect(afterCollapseA.undoRedoStack.redoStack).toHaveLength(0)
+
+      let undoneFromA = graphWorkspaceReducer(afterCollapseA, { type: 'UNDO' })
+      undoneFromA = graphWorkspaceReducer(undoneFromA, { type: 'UNDO' })
+      expect(undoneFromA.confirmedFiltersByEntity[hub.id]).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          undoneFromA.nextCursorByFilter,
+          undoneFromA.confirmedFiltersByEntity,
+        ),
+      ).toEqual([])
+
+      let redoneFromA = graphWorkspaceReducer(undoneFromA, { type: 'REDO' })
+      redoneFromA = graphWorkspaceReducer(redoneFromA, { type: 'REDO' })
+      redoneFromA = graphWorkspaceReducer(redoneFromA, { type: 'REDO' })
+      expect(redoneFromA.graph.entities['A1']).toBeUndefined()
+      expect(
+        getPendingExpansionTargets(
+          hub.id,
+          panelFilter,
+          redoneFromA.nextCursorByFilter,
+          redoneFromA.confirmedFiltersByEntity,
+        ),
+      ).toEqual([{ filter: subsetC, cursor: 'cursor-c' }])
     })
   })
 })

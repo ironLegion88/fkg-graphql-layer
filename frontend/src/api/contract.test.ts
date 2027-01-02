@@ -99,4 +99,30 @@ describe('frontend documents against the API contract', () => {
 
     expect(offendingPanels).toEqual([])
   })
+
+  it('uses backend-compatible IRIs and unrecorded build status values in mocks', () => {
+    const propertyResponse = mockGraphQLResponse(graphDocuments.GetPropertyInfo, {
+      iri: 'http://foodkg.org/ontology/food#hasIngredient',
+    })
+    const propInfo = propertyResponse.data.get_property_info as { characteristics: string[] }
+    expect(propInfo.characteristics.length).toBeGreaterThan(0)
+    for (const c of propInfo.characteristics) {
+      expect(c).toMatch(/^https?:\/\//)
+    }
+
+    const statusResponse = mockGraphQLResponse(graphDocuments.GetBuildStatus, {})
+    const status = statusResponse.data.get_build_status as {
+      status: string
+      consistency: string
+      reasoner_name: string | null
+      reasoner_status: string
+      validation_summary: string
+    }
+    expect(status.status).toBe('unknown')
+    expect(status.reasoner_status).toBe('unknown')
+    expect(status.validation_summary).toBe('unknown')
+    if (status.consistency === 'consistent') {
+      expect(status.reasoner_name).toBe('hermit')
+    }
+  })
 })

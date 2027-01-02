@@ -19,6 +19,7 @@ import {
   MAX_SEARCH_QUERY_LENGTH,
 } from '../api/graph'
 import type { ActiveProfile, GraphEntity } from '../interfaces/models'
+import { matchesNamespaceFilter } from './searchFilters'
 import './SearchPanel.css'
 
 export interface SearchPanelProps {
@@ -52,7 +53,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
   ]
 
   // Prefixes from profile for namespace filtering
-  const prefixes = profile?.prefixes ?? []
+  const prefixes = React.useMemo(() => profile?.prefixes ?? [], [profile?.prefixes])
 
   const isQueryActive = deferredSearch.length >= 2
 
@@ -88,13 +89,8 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
   const displayedEntities = React.useMemo(() => {
     const entities = searchResult?.entities ?? []
     if (selectedNamespace === 'ALL') return entities
-    return entities.filter((e) => {
-      if (selectedNamespace.includes(':')) {
-        return e.id.startsWith(selectedNamespace)
-      }
-      return e.id.toLowerCase().includes(selectedNamespace.toLowerCase())
-    })
-  }, [searchResult?.entities, selectedNamespace])
+    return entities.filter((e) => matchesNamespaceFilter(e.id, selectedNamespace, prefixes))
+  }, [searchResult?.entities, selectedNamespace, prefixes])
 
   const handleKindToggle = (kind: string) => {
     setPage(0)

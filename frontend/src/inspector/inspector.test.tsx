@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ResourceInspector } from './ResourceInspector'
 import { ClassInspector } from './ClassInspector'
 import { PropertyInspector } from './PropertyInspector'
+import { isTraversablePredicate } from './propertyUtils'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import { InspectorPanel } from './InspectorPanel'
@@ -74,7 +75,7 @@ describe('Semantic Inspector Components', () => {
     iri: 'http://example.org/wine#hasMaker',
     compact_iri: { full_iri: 'http://example.org/wine#hasMaker', prefix: 'wine', local_name: 'hasMaker' },
     label: 'has maker',
-    property_kind: 'ObjectProperty',
+    property_kind: 'OBJECT_PROPERTY',
     domains: ['http://example.org/wine#Wine'],
     ranges: ['http://example.org/wine#Winery'],
     inverse_of: 'http://example.org/wine#producesWine',
@@ -153,6 +154,22 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('inferred-row')
   })
 
+  it('ResourceInspector treats OWL_CLASS semantic_kind as a class for Class View actions', () => {
+    const classMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/wine#Wine',
+      preferred_label: 'Wine',
+      semantic_kind: 'OWL_CLASS',
+      asserted_types: [],
+      inferred_types: [],
+    }
+    const html = renderToString(
+      <ResourceInspector metadata={classMeta} onInspectClass={() => {}} />,
+    )
+    expect(html).toContain('Class View')
+    expect(html).toContain('resource-kind-badge owl_class')
+  })
+
   // 3. Class Inspector Tests
   it('ClassInspector renders class hierarchy, equivalent classes, disjoints, restrictions, and instance count', () => {
     const html = renderToString(<ClassInspector classInfo={mockClassInfo} />)
@@ -174,7 +191,7 @@ describe('Semantic Inspector Components', () => {
   it('PropertyInspector renders property kind, domain, range, characteristics, inverse, and usage count', () => {
     const html = renderToString(<PropertyInspector propertyInfo={mockPropertyInfo} />)
     expect(html).toContain('has maker')
-    expect(html).toContain('ObjectProperty')
+    expect(html).toContain('OBJECT_PROPERTY')
     expect(html).toContain('142')
     expect(html).toContain('uses')
     expect(html).toContain('Domain')
@@ -184,6 +201,20 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('producesWine')
     expect(html).toContain('Functional')
     expect(html).toContain('Asymmetric')
+  })
+
+  it('PropertyInspector hides Filter by Predicate when onFilterByProperty is omitted and matches traversable names', () => {
+    expect(isTraversablePredicate('http://example.org/wine#locatedIn', ['hasMaker', 'locatedIn'])).toBe(true)
+    expect(isTraversablePredicate('http://example.org/wine#hasColor', ['hasMaker', 'locatedIn'])).toBe(false)
+    expect(isTraversablePredicate('http://example.org/wine/locatedIn', ['locatedIn'])).toBe(true)
+
+    const withoutFilter = renderToString(<PropertyInspector propertyInfo={mockPropertyInfo} />)
+    expect(withoutFilter).not.toContain('Filter by Predicate')
+
+    const withFilter = renderToString(
+      <PropertyInspector propertyInfo={mockPropertyInfo} onFilterByProperty={() => {}} />,
+    )
+    expect(withFilter).toContain('Filter by Predicate')
   })
 
   // 5. Consistency Panel Tests
@@ -323,5 +354,25 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('Property')
     expect(html).toContain('Provenance')
     expect(html).toContain('Consistency')
+  })
+
+  it('InspectorPanel defaults to the Class tab when cached metadata has semantic_kind OWL_CLASS', () => {
+    const queryClient = createTestQueryClient()
+    const classIri = 'http://example.org/wine#Wine'
+    const classMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: classIri,
+      preferred_label: 'Wine',
+      semantic_kind: 'OWL_CLASS',
+      asserted_types: [],
+      inferred_types: [],
+    }
+    queryClient.setQueryData(['resource-metadata', classIri], classMeta)
+    const html = renderToString(
+      <QueryClientProvider client={queryClient}>
+        <InspectorPanel selectedId={classIri} />
+      </QueryClientProvider>,
+    )
+    expect(html).toMatch(/id="tab-class"[^>]*aria-selected="true"/)
   })
 })

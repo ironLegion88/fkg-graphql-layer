@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 import { setupMockGraphQL, setMockPathStatus } from './fixtures/mockApi';
 
 test.describe('Paths, Comparison & Explanation Workflow (UW-004, UW-005, AC-107, AC-108)', () => {
-  test('finds shortest path between source and target entities (AC-108 FOUND)', async ({ page }) => {
-    setMockPathStatus('FOUND');
+  test('finds shortest path between source and target entities (AC-108 SUCCESS)', async ({ page }) => {
+    setMockPathStatus('SUCCESS');
     await setupMockGraphQL(page);
     await page.goto('/');
     await expect(page.locator('.ontology-title')).toBeVisible();

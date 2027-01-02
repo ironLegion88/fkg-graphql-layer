@@ -13,6 +13,7 @@ import {
   Filter,
 } from 'lucide-react'
 import type { PropertyInfo } from '../interfaces/models'
+import { compactPropertyIri } from './propertyUtils'
 import './PropertyInspector.css'
 
 export interface PropertyInspectorProps {
@@ -22,21 +23,7 @@ export interface PropertyInspectorProps {
   onFilterByProperty?: (iri: string) => void
 }
 
-function compactIri(iri: string): string {
-  try {
-    if (iri.includes('#')) {
-      const parts = iri.split('#')
-      return parts[1] || iri
-    }
-    const lastSlash = iri.lastIndexOf('/')
-    if (lastSlash >= 0 && lastSlash < iri.length - 1) {
-      return iri.slice(lastSlash + 1)
-    }
-  } catch {
-    // fallback
-  }
-  return iri
-}
+const compactIri = compactPropertyIri
 
 export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
   propertyInfo,

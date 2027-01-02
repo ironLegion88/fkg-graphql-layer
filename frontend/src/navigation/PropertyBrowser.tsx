@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { listProperties } from '../api/graph'
 import type { PropertyInfo } from '../interfaces/models'
+import { formatPropertyKindLabel } from './propertyKind'
 import './PropertyBrowser.css'
 
 export interface PropertyBrowserProps {
@@ -162,7 +163,7 @@ export const PropertyBrowser: React.FC<PropertyBrowserProps> = ({
                 className={`kind-tab ${kindFilter === k ? 'active' : ''}`}
                 onClick={() => setKindFilter(k)}
               >
-                {k.replace('Property', '')}
+                {formatPropertyKindLabel(k)}
               </button>
             ))}
           </div>
@@ -216,12 +217,12 @@ export const PropertyBrowser: React.FC<PropertyBrowserProps> = ({
                 <div className="property-card-header">
                   <div className="property-card-title">
                     <span className={`property-kind-badge kind-${kindKey}`} title={p.property_kind}>
-                      {p.property_kind === 'ObjectProperty' ? (
+                      {p.property_kind === 'OBJECT_PROPERTY' ? (
                         <ArrowRightLeft size={12} />
                       ) : (
                         <Tag size={12} />
                       )}
-                      <span>{p.property_kind.replace('Property', '')}</span>
+                      <span>{formatPropertyKindLabel(p.property_kind)}</span>
                     </span>
                     <strong className="property-name">{displayName}</strong>
                   </div>

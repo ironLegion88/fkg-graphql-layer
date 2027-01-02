@@ -35,13 +35,18 @@ import {
   clearLocalStorage,
   getAutoSaveEnabled,
   setAutoSaveEnabled,
+  shouldAutoSave,
   parseDeepLink,
   updateBrowserUrl,
+  checkCompatibility,
+  checkDeepLinkCompatibility,
+  type DeepLinkState,
   type ExplorerSession,
 } from './session'
 import { VisibleGraphTable } from './views/VisibleGraphTable'
 import { GraphSummary } from './accessibility/GraphSummary'
 import { ReducedMotionProvider, ReducedMotionToggle } from './accessibility/ReducedMotion'
+import { resolveGlobalShortcut } from './accessibility/shortcuts'
 import {
   type GraphEntity,
   type GraphRelationship,
@@ -64,12 +69,18 @@ import { PathBuilder, EntityComparison, ExplanationPanel } from './exploration'
 import CytoscapeGraph, { type GraphRendererHandle } from './graph/CytoscapeGraph'
 import { ExpansionPreviewDialog } from './graph/ExpansionPreviewDialog'
 import {
+  canonicalExpansionFilterKey,
   DEFAULT_VISIBLE_LIMITS,
   entityFilterCursorKey,
+  executeExpansionTargets,
+  getPendingExpansionTargets,
   graphWorkspaceReducer,
   initialGraphWorkspaceState,
   mergeExpansion as mergeGraphExpansion,
+  planPreviewExpansion,
   relationshipsForEntity,
+  shouldClearPendingCompatibility,
+  type ConfirmedEntityFilters,
   type ExpansionFilterOptions,
   type ExpansionRecord,
   type GraphWorkspaceAction,
@@ -91,17 +102,29 @@ function isAbortError(err: unknown): boolean {
 }
 
 function App() {
-  const [workspace, dispatch] = useReducer(
+  const [workspace, rawDispatch] = useReducer(
     (state: typeof initialGraphWorkspaceState, action: GraphWorkspaceAction) =>
       graphWorkspaceReducer(state, action),
     initialGraphWorkspaceState,
   )
+  const autoSaveSuspendedRef = useRef(false)
+  const pendingDeepLinkRef = useRef<DeepLinkState | null>(null)
+  const pendingRestoredSessionRef = useRef<ExplorerSession | null>(null)
+  const dispatch = useCallback((action: GraphWorkspaceAction) => {
+    if (shouldClearPendingCompatibility(action)) {
+      autoSaveSuspendedRef.current = false
+      pendingDeepLinkRef.current = null
+      pendingRestoredSessionRef.current = null
+    }
+    rawDispatch(action)
+  }, [])
   const {
     graph,
     selectedId,
     selectedRelationship,
     undoRedoStack,
     nextCursorByFilter,
+    confirmedFiltersByEntity,
     pinnedNodeIds,
     notice,
     drillDownBreadcrumb,
@@ -214,7 +237,7 @@ function App() {
         notice: 'GPU acceleration unavailable. Showing table and detail views.',
       })
     }
-  }, [centerViewMode, webglSupported])
+  }, [centerViewMode, webglSupported, dispatch])
 
   // Graceful fallback on overview fetch error
   useEffect(() => {
@@ -225,7 +248,7 @@ function App() {
       })
       setCenterViewMode('table')
     }
-  }, [overviewError, centerViewMode])
+  }, [overviewError, centerViewMode, dispatch])
 
   // Initial load: parse Deep Link parameters or auto-restore from browser localStorage (SE-002, OP-009)
   useEffect(() => {
@@ -235,6 +258,10 @@ function App() {
     // Check deep link URL hash first
     const deepLink = parseDeepLink()
     if (deepLink && deepLink.entities && deepLink.entities.length > 0) {
+      pendingDeepLinkRef.current = deepLink
+      autoSaveSuspendedRef.current = true
+      updateBrowserUrl({})
+
       if (deepLink.layout) setLayoutName(deepLink.layout)
       if (deepLink.direction) setDirection(deepLink.direction)
       if (deepLink.inferred !== undefined) setIncludeInferred(deepLink.inferred)
@@ -260,6 +287,8 @@ function App() {
     // Otherwise, auto-restore active session from browser storage if present (SE-002)
     const saved = loadFromLocalStorage()
     if (saved && Object.keys(saved.entities).length > 0) {
+      pendingRestoredSessionRef.current = saved
+      autoSaveSuspendedRef.current = true
       dispatch({ type: 'RESTORE_SESSION', session: saved, source: 'auto' })
       if (saved.layout_name) setLayoutName(saved.layout_name)
       if (saved.direction) setDirection(saved.direction)
@@ -274,20 +303,63 @@ function App() {
         }
       }, 150)
     }
-  }, [])
+  }, [dispatch])
+
+  // Check pending deep link or auto-restored session compatibility once the active profile loads
+  useEffect(() => {
+    if (!profile) return
+
+    if (pendingDeepLinkRef.current) {
+      const deepLink = pendingDeepLinkRef.current
+      pendingDeepLinkRef.current = null
+      const warnings = checkDeepLinkCompatibility(deepLink, profile, profile.build_id)
+      if (warnings.length > 0) {
+        rawDispatch({
+          type: 'APPEND_NOTICE',
+          notice: warnings.join(' '),
+        })
+      }
+      return
+    }
+
+    if (pendingRestoredSessionRef.current) {
+      const saved = pendingRestoredSessionRef.current
+      pendingRestoredSessionRef.current = null
+      const compat = checkCompatibility(saved, profile, profile.build_id)
+      const messages = [...compat.errors, ...compat.warnings]
+      if (messages.length > 0) {
+        autoSaveSuspendedRef.current = true
+        rawDispatch({
+          type: 'APPEND_NOTICE',
+          notice: messages.join(' '),
+        })
+      } else {
+        autoSaveSuspendedRef.current = false
+      }
+    }
+  }, [profile])
 
   // Auto-save to localStorage with 2-second debounce (SE-002)
   useEffect(() => {
-    if (!autoSaveEnabled) return
     const entityCount = Object.keys(graph.entities).length
-    if (entityCount === 0) return
+    if (
+      !shouldAutoSave({
+        enabled: autoSaveEnabled,
+        suspended: autoSaveSuspendedRef.current,
+        hasProfile: Boolean(profile),
+        entityCount,
+      })
+    ) {
+      return
+    }
 
     const timer = window.setTimeout(() => {
+      if (autoSaveSuspendedRef.current || !profile) return
       const camera = rendererRef.current?.getCamera()
       const node_positions = rendererRef.current?.getNodePositions()
       const session = serializeSession({
-        profile_id: profile?.metadata?.package_id || 'unknown-profile',
-        build_id: profile?.build_id || null,
+        profile_id: profile.metadata.package_id || 'unknown-profile',
+        build_id: profile.build_id || null,
         entities: graph.entities,
         relationships: graph.relationships,
         selected_id: selectedId,
@@ -310,66 +382,8 @@ function App() {
     includeInferred,
     pinnedNodeIds,
     autoSaveEnabled,
-    profile?.metadata?.package_id,
-    profile?.build_id,
+    profile,
   ])
-
-  // Update deep link URL hash as user explores (debounced 500ms, using replaceState to avoid history pollution)
-  useEffect(() => {
-    const entityIds = Object.keys(graph.entities)
-    if (entityIds.length === 0) return
-
-    const timer = window.setTimeout(() => {
-      updateBrowserUrl({
-        entities: entityIds,
-        selected: selectedId,
-        layout: layoutName,
-        direction: direction !== 'BOTH' ? direction : undefined,
-        inferred: includeInferred ? undefined : false,
-        profile: profile?.metadata?.package_id,
-        build: profile?.build_id || null,
-      })
-    }, 500)
-
-    return () => window.clearTimeout(timer)
-  }, [
-    graph.entities,
-    selectedId,
-    layoutName,
-    direction,
-    includeInferred,
-    profile?.metadata?.package_id,
-    profile?.build_id,
-  ])
-
-  // Global keyboard shortcuts: Ctrl+S (Save), Ctrl+O (Open/Restore)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-
-      if (isInput) return
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        setSessionManagerTab('save')
-        setIsSessionManagerOpen(true)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
-        e.preventDefault()
-        setSessionManagerTab('restore')
-        setIsSessionManagerOpen(true)
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setIsCommandPaletteOpen(true)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   const RELATION_OPTIONS = useMemo(() => {
     return profile?.predicates.filter((p) => !p.hidden && p.traversable).map((p) => p.name) || []
@@ -389,9 +403,19 @@ function App() {
     () => ({ direction, relations: selectedRelations, includeInferred }),
     [direction, selectedRelations, includeInferred],
   )
-  const activeSelectedCursor = selectedEntity
-    ? (nextCursorByFilter[entityFilterCursorKey(selectedEntity.id, activeFilterOptions)] ?? null)
-    : null
+  const activeExpansionTargets = useMemo(
+    () =>
+      selectedEntity
+        ? getPendingExpansionTargets(
+            selectedEntity.id,
+            activeFilterOptions,
+            nextCursorByFilter,
+            confirmedFiltersByEntity,
+          )
+        : [],
+    [selectedEntity, activeFilterOptions, nextCursorByFilter, confirmedFiltersByEntity],
+  )
+  const activeSelectedCursor = activeExpansionTargets[0]?.cursor ?? null
   const nodeCount = Object.keys(graph.entities).length
   const edgeCount = Object.keys(graph.relationships).length
   const inferredCount = useMemo(() => {
@@ -440,6 +464,8 @@ function App() {
   }
 
   async function inspectEntity(entity: GraphEntity) {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
@@ -456,7 +482,13 @@ function App() {
         expansionRequest(entity.id, null),
         controller.signal,
       )
-      dispatch({ type: 'APPLY_EXPANSION', expansion, requestId: reqId, filterOptions })
+      dispatch({
+        type: 'APPLY_EXPANSION',
+        expansion,
+        requestId: reqId,
+        filterOptions,
+        confirmedFilters: null,
+      })
     } catch (err) {
       if (isAbortError(err)) return
       dispatch({
@@ -481,6 +513,7 @@ function App() {
     relations: string[] = selectedRelations,
     inferred: boolean = includeInferred,
     preserveNotice = false,
+    confirmedFilters?: ConfirmedEntityFilters | null,
   ) {
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -510,6 +543,67 @@ function App() {
         requestId: reqId,
         filterOptions,
         preserveNotice,
+        confirmedFilters,
+      })
+    } catch (err) {
+      if (isAbortError(err)) return
+      dispatch({
+        type: 'EXPANSION_FAILED',
+        requestId: reqId,
+        message: 'The graph service could not load relationships for this entity.',
+      })
+    } finally {
+      if (expandAbortRef.current === controller) {
+        expandAbortRef.current = null
+      }
+      if (reqId === expansionSeqRef.current) {
+        setActiveExpansionId(null)
+      }
+    }
+  }
+
+  async function runExpansionTargets(
+    entityId: string,
+    targets: Array<{ filter: ExpansionFilterOptions; cursor: string | null }>,
+    confirmedFilters?: ConfirmedEntityFilters | null,
+  ) {
+    abortActiveRequests()
+    const reqId = nextRequestId()
+    const controller = new AbortController()
+    expandAbortRef.current = controller
+    setActiveExpansionId(reqId)
+    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
+
+    try {
+      await executeExpansionTargets({
+        initialGraph: workspaceRef.current.graph,
+        targets,
+        limits: DEFAULT_VISIBLE_LIMITS,
+        initialCursors: workspaceRef.current.nextCursorByFilter,
+        confirmedFilters,
+        isActive: () => !controller.signal.aborted && reqId === expansionSeqRef.current,
+        fetchExpansion: ({ filter, cursor }) =>
+          expandGraph(
+            {
+              id: entityId,
+              cursor,
+              direction: filter.direction ?? 'BOTH',
+              relations:
+                filter.relations && filter.relations.length > 0 ? [...filter.relations] : undefined,
+              includeInferred: filter.includeInferred ?? true,
+            },
+            controller.signal,
+          ),
+        onExpansion: (expansion, { filter }, index, stepConfirmedFilters) => {
+          dispatch({
+            type: 'APPLY_EXPANSION',
+            expansion,
+            requestId: reqId,
+            filterOptions: filter,
+            preserveNotice: index > 0,
+            confirmedFilters: stepConfirmedFilters,
+          })
+        },
       })
     } catch (err) {
       if (isAbortError(err)) return
@@ -538,19 +632,31 @@ function App() {
       relations: selectedRelations,
       includeInferred,
     }
-    const targetCursor =
-      nextCursorByFilter[entityFilterCursorKey(targetEntity.id, targetFilter)] ?? null
+    const pendingTargets = getPendingExpansionTargets(
+      targetEntity.id,
+      targetFilter,
+      workspaceRef.current.nextCursorByFilter,
+      workspaceRef.current.confirmedFiltersByEntity,
+    )
 
-    if (!forcePreview && targetCursor !== null) {
-      await performExpansion(
-        targetEntity.id,
-        targetCursor,
-        direction,
-        selectedRelations,
-        includeInferred,
-      )
+    if (!forcePreview && pendingTargets.length > 0) {
+      if (pendingTargets.length === 1) {
+        const only = pendingTargets[0]
+        await performExpansion(
+          targetEntity.id,
+          only.cursor,
+          only.filter.direction ?? 'BOTH',
+          only.filter.relations ? [...only.filter.relations] : [],
+          only.filter.includeInferred ?? true,
+        )
+      } else {
+        await runExpansionTargets(targetEntity.id, pendingTargets)
+      }
       return
     }
+
+    const targetCursor =
+      workspaceRef.current.nextCursorByFilter[entityFilterCursorKey(targetEntity.id, targetFilter)] ?? null
 
     abortActiveRequests()
     const reqId = nextRequestId()
@@ -580,6 +686,8 @@ function App() {
           direction,
           selectedRelations,
           includeInferred,
+          false,
+          null,
         )
         setPreviewTargetEntity(null)
         setExpansionPreview(null)
@@ -601,6 +709,8 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       setPreviewTargetEntity(null)
       setExpansionPreview(null)
@@ -627,13 +737,9 @@ function App() {
     }
 
     const previewGroups = previewSnapshot?.groups ?? []
-    const allGroupsSelected =
-      previewGroups.length > 0 &&
-      previewGroups.every((pg) =>
-        selectedGroups.some((sg) => sg.relation === pg.relation && sg.direction === pg.direction),
-      )
+    const plan = planPreviewExpansion(selectedGroups, previewGroups, includeInferred)
 
-    if (allGroupsSelected) {
+    if (plan.mode === 'all') {
       const activeCursor =
         workspaceRef.current.nextCursorByFilter[
           entityFilterCursorKey(targetEntity.id, {
@@ -648,118 +754,41 @@ function App() {
         direction,
         selectedRelations,
         includeInferred,
+        false,
+        null,
       )
       return
     }
 
-    const chosenRelations = Array.from(new Set(selectedGroups.map((g) => g.relation)))
-    const hasOutgoing = selectedGroups.some((g) => g.direction === 'OUTGOING' || g.direction === 'BOTH')
-    const hasIncoming = selectedGroups.some((g) => g.direction === 'INCOMING' || g.direction === 'BOTH')
-    const chosenDirection: TraversalDirection =
-      hasOutgoing && hasIncoming ? 'BOTH' : hasOutgoing ? 'OUTGOING' : 'INCOMING'
-
-    const leaksUnselected = previewGroups.some((pg) => {
-      const isSelected = selectedGroups.some(
-        (sg) => sg.relation === pg.relation && sg.direction === pg.direction,
-      )
-      if (isSelected || !chosenRelations.includes(pg.relation)) {
-        return false
-      }
-      return chosenDirection === 'BOTH' || pg.direction === 'BOTH' || chosenDirection === pg.direction
+    const panelFilterKey = canonicalExpansionFilterKey({
+      direction,
+      relations: selectedRelations,
+      includeInferred,
     })
-
-    if (!leaksUnselected) {
-      setDirection(chosenDirection)
-      setSelectedRelations(chosenRelations)
-      const subsetCursor =
-        workspaceRef.current.nextCursorByFilter[
-          entityFilterCursorKey(targetEntity.id, {
-            direction: chosenDirection,
-            relations: chosenRelations,
-            includeInferred,
-          })
-        ] ?? null
+    const confirmedFilters: ConfirmedEntityFilters = {
+      panelFilterKey,
+      filters: plan.buckets,
+    }
+    const targets = plan.buckets.map((bucket) => ({
+      filter: bucket,
+      cursor:
+        workspaceRef.current.nextCursorByFilter[entityFilterCursorKey(targetEntity.id, bucket)] ??
+        null,
+    }))
+    if (targets.length === 1) {
+      const only = targets[0]
       await performExpansion(
         targetEntity.id,
-        subsetCursor,
-        chosenDirection,
-        chosenRelations,
-        includeInferred,
+        only.cursor,
+        only.filter.direction ?? 'BOTH',
+        only.filter.relations ? [...only.filter.relations] : [],
+        only.filter.includeInferred ?? true,
+        false,
+        confirmedFilters,
       )
       return
     }
-
-    const buckets: Array<{ direction: TraversalDirection; relations: string[] }> = []
-    for (const dir of ['OUTGOING', 'INCOMING', 'BOTH'] as const) {
-      const rels = Array.from(
-        new Set(selectedGroups.filter((g) => g.direction === dir).map((g) => g.relation)),
-      )
-      if (rels.length > 0) {
-        buckets.push({ direction: dir, relations: rels })
-      }
-    }
-
-    abortActiveRequests()
-    const reqId = nextRequestId()
-    const controller = new AbortController()
-    expandAbortRef.current = controller
-    setActiveExpansionId(reqId)
-    dispatch({ type: 'BEGIN_EXPANSION_REQUEST', requestId: reqId })
-
-    try {
-      for (let index = 0; index < buckets.length; index++) {
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        const currentGraph = workspaceRef.current.graph
-        if (
-          Object.keys(currentGraph.entities).length >= DEFAULT_VISIBLE_LIMITS.maxNodes ||
-          Object.keys(currentGraph.relationships).length >= DEFAULT_VISIBLE_LIMITS.maxEdges
-        ) {
-          break
-        }
-        const bucket = buckets[index]
-        const bucketFilter: ExpansionFilterOptions = {
-          direction: bucket.direction,
-          relations: bucket.relations,
-          includeInferred,
-        }
-        const bucketCursor =
-          workspaceRef.current.nextCursorByFilter[
-            entityFilterCursorKey(targetEntity.id, bucketFilter)
-          ] ?? null
-        const expansion = await expandGraph(
-          {
-            id: targetEntity.id,
-            cursor: bucketCursor,
-            direction: bucket.direction,
-            relations: bucket.relations,
-            includeInferred,
-          },
-          controller.signal,
-        )
-        if (controller.signal.aborted || reqId !== expansionSeqRef.current) break
-        dispatch({
-          type: 'APPLY_EXPANSION',
-          expansion,
-          requestId: reqId,
-          filterOptions: bucketFilter,
-          preserveNotice: index > 0,
-        })
-      }
-    } catch (err) {
-      if (isAbortError(err)) return
-      dispatch({
-        type: 'EXPANSION_FAILED',
-        requestId: reqId,
-        message: 'The graph service could not load relationships for this entity.',
-      })
-    } finally {
-      if (expandAbortRef.current === controller) {
-        expandAbortRef.current = null
-      }
-      if (reqId === expansionSeqRef.current) {
-        setActiveExpansionId(null)
-      }
-    }
+    await runExpansionTargets(targetEntity.id, targets, confirmedFilters)
   }
 
   function cancelMultiHop() {
@@ -857,6 +886,7 @@ function App() {
               relations: selectedRelations,
               includeInferred,
             },
+            confirmedFilters: null,
           })
 
           if (result.limitReached) {
@@ -902,12 +932,20 @@ function App() {
   }
 
   const resetGraph = useCallback(() => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
+    setDirection('BOTH')
+    setSelectedRelations([])
+    setIncludeInferred(true)
     dispatch({ type: 'RESET_GRAPH' })
-  }, [invalidateInFlightRequests])
+    updateBrowserUrl({})
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleRestoreSession = useCallback(
     (session: ExplorerSession) => {
+      pendingDeepLinkRef.current = null
+      pendingRestoredSessionRef.current = null
       invalidateInFlightRequests()
       dispatch({ type: 'RESTORE_SESSION', session, source: 'manual' })
       if (session.layout_name) setLayoutName(session.layout_name)
@@ -923,10 +961,12 @@ function App() {
         }
       }, 100)
     },
-    [invalidateInFlightRequests],
+    [invalidateInFlightRequests, dispatch],
   )
 
   const handleClearSession = useCallback(() => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
     dispatch({
       type: 'RESET_GRAPH',
@@ -935,9 +975,11 @@ function App() {
     })
     clearLocalStorage()
     updateBrowserUrl({})
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleDrillDownToClass = async (classIri: string) => {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     abortActiveRequests()
     const reqId = nextRequestId()
     const controller = new AbortController()
@@ -1027,12 +1069,12 @@ function App() {
   const handleUndo = useCallback(() => {
     invalidateInFlightRequests()
     dispatch({ type: 'UNDO' })
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   const handleRedo = useCallback(() => {
     invalidateInFlightRequests()
     dispatch({ type: 'REDO' })
-  }, [invalidateInFlightRequests])
+  }, [invalidateInFlightRequests, dispatch])
 
   function handleCollapseSelectedExpansion() {
     if (!selectedId) return
@@ -1046,29 +1088,46 @@ function App() {
     dispatch({ type: 'REMOVE_NODE', nodeId: selectedId })
   }
 
-  // Keyboard shortcut listener for Undo (Ctrl+Z) and Redo (Ctrl+Shift+Z / Ctrl+Y)
+  // Global keyboard shortcuts: Palette (Ctrl+K), Save (Ctrl+S), Restore (Ctrl+O), Undo/Redo (Ctrl+Z/Y)
+  const hasOtherModalOpen = isSessionManagerOpen || isPreviewDialogOpen || isExplanationOpen
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null
-      const tagName = target?.tagName?.toLowerCase()
-      if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') return
-
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        if (event.shiftKey) {
-          event.preventDefault()
-          handleRedo()
-        } else {
-          event.preventDefault()
-          handleUndo()
-        }
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+      const decision = resolveGlobalShortcut(
+        {
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          repeat: event.repeat,
+          key: event.key,
+          isComposing: event.isComposing,
+          target,
+        },
+        { hasOtherModalOpen, isCommandPaletteOpen },
+      )
+      if (decision.preventDefault) {
         event.preventDefault()
+      }
+      if (!decision.action) return
+
+      if (decision.action === 'palette') {
+        setIsCommandPaletteOpen((open) => !open)
+      } else if (decision.action === 'save') {
+        setSessionManagerTab('save')
+        setIsSessionManagerOpen(true)
+      } else if (decision.action === 'restore') {
+        setSessionManagerTab('restore')
+        setIsSessionManagerOpen(true)
+      } else if (decision.action === 'undo') {
+        handleUndo()
+      } else if (decision.action === 'redo') {
         handleRedo()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleRedo, handleUndo])
+  }, [handleRedo, handleUndo, hasOtherModalOpen, isCommandPaletteOpen])
 
   function toggleRelation(relation: string) {
     setSelectedRelations((current) => {
@@ -1091,6 +1150,8 @@ function App() {
   }
 
   function handleHighlightPath(path: GraphPath) {
+    pendingDeepLinkRef.current = null
+    pendingRestoredSessionRef.current = null
     invalidateInFlightRequests()
     dispatch({ type: 'HIGHLIGHT_PATH', path })
     setCenterViewMode('canvas')
@@ -2073,6 +2134,7 @@ function App() {
         const propName = propIri.includes('#') ? propIri.split('#')[1] : propIri.split('/').pop() || propIri
         toggleRelation(propName)
       }}
+      traversablePredicates={RELATION_OPTIONS}
       onWhyClick={(handle) => handleOpenExplanation(handle, selectedRelationship)}
       traversalControls={traversalControlsBlock}
     />

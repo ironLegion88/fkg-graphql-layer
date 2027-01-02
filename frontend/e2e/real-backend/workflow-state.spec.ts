@@ -269,6 +269,38 @@ test.describe('Real-backend Wine workflow state & graph budget (C1, C2)', () => 
   test('Scenario 5: shared deep link enforces 500-node budget and keeps valid selection', async ({
     page,
   }) => {
+    const priorIri = `${WINE}FormanChardonnay`;
+    const now = '2026-12-07T00:00:00.000Z';
+    const priorSession = {
+      version: '1.0.0',
+      profile_id: 'fkg-wine',
+      build_id: null,
+      created_at: now,
+      updated_at: now,
+      entities: {
+        [priorIri]: {
+          __typename: 'OntologyEntity',
+          id: priorIri,
+          label: 'Forman Chardonnay',
+          description: null,
+          kind: 'Wine',
+        },
+      },
+      relationships: {},
+      selected_id: priorIri,
+      camera: { zoom: 1, pan: { x: 0, y: 0 } },
+      pinned_nodes: [],
+      layout_name: 'breadthfirst',
+      direction: 'BOTH',
+      include_inferred: true,
+    };
+    await page.addInitScript(
+      ({ key, payload }) => {
+        window.localStorage.setItem(key, payload);
+      },
+      { key: 'fkg_explorer_session', payload: JSON.stringify(priorSession) },
+    );
+
     const iris: string[] = [`${WINE}BancroftChardonnay`];
     for (let i = 2; i <= 600; i++) {
       iris.push(entityIri(i));
@@ -290,6 +322,15 @@ test.describe('Real-backend Wine workflow state & graph budget (C1, C2)', () => 
     await expect(page.locator('.resource-header .resource-title')).toContainText(
       'Bancroft Chardonnay',
     );
+
+    expect(new URL(page.url()).hash).toBe('');
+
+    await page.waitForTimeout(2500);
+    const storedAfterLink = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('fkg_explorer_session');
+      return raw ? (JSON.parse(raw) as { entities?: Record<string, unknown> }) : null;
+    });
+    expect(Object.keys(storedAfterLink?.entities ?? {})).toEqual([priorIri]);
   });
 
   test('Scenario 6: startup auto-restore enforces 500/1000 visible graph budget', async ({

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { VisibleGraphTable } from './VisibleGraphTable'
+import { relationshipDirectionFor } from './edgeDirection'
 import type { ExplorerGraph } from '../graph/state'
 import type { ActiveProfile, GraphEntity, GraphRelationship } from '../interfaces/models'
 import { contrastRatio, WCAG_AA_TEXT_CONTRAST } from '../accessibility/contrast'
@@ -152,6 +153,25 @@ describe('VisibleGraphTable (GE-008, AX-002, AX-005)', () => {
     expect(html).toContain('Inspect Chardonnay')
     expect(html).toContain('Expand Corbans')
     expect(html).toContain('Remove relationship hasMaker')
+  })
+
+  it('renders In for incoming edges and Out for outgoing edges relative to the selected entity', () => {
+    expect(relationshipDirectionFor(rel1, wineryEntity.id)).toBe('In')
+    expect(relationshipDirectionFor(rel1, wineEntity.id)).toBe('Out')
+    expect(relationshipDirectionFor(rel1, null)).toBe('Out')
+    expect(
+      relationshipDirectionFor({ source: wineryEntity, target: wineryEntity }, wineryEntity.id),
+    ).toBe('Out')
+
+    const html = renderToString(
+      <VisibleGraphTable
+        graph={mockGraph}
+        selectedEntityId={wineryEntity.id}
+        onSelectEntity={vi.fn()}
+      />,
+    )
+    expect(html).toContain('>In</span>')
+    expect(html).toContain('>Out</span>')
   })
 
   it('renders accessible empty state when no relationships exist', () => {

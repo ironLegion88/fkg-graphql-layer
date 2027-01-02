@@ -21,6 +21,7 @@ import {
 import { ResourceInspector } from './ResourceInspector'
 import { ClassInspector } from './ClassInspector'
 import { PropertyInspector } from './PropertyInspector'
+import { isTraversablePredicate } from './propertyUtils'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import './InspectorPanel.css'
@@ -39,6 +40,7 @@ export interface InspectorPanelProps {
   onShowSubclasses?: (iri: string) => void
   onWhyClick?: (handle: string) => void
   onFilterByProperty?: (iri: string) => void
+  traversablePredicates?: readonly string[]
   traversalControls?: React.ReactNode
 }
 
@@ -54,6 +56,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onShowSubclasses,
   onWhyClick,
   onFilterByProperty,
+  traversablePredicates,
   traversalControls,
 }) => {
   const normalizedId = selectedId ?? null
@@ -88,6 +91,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const semanticKind = metadata?.semantic_kind?.toLowerCase() || ''
   const isClass =
     semanticKind === 'class' ||
+    semanticKind === 'owl_class' ||
     metadata?.asserted_types.some((t) => t.toLowerCase().includes('class')) ||
     false
 
@@ -363,7 +367,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 propertyInfo={propertyInfo}
                 onNavigate={onNavigate}
                 onExpand={onExpand}
-                onFilterByProperty={onFilterByProperty}
+                onFilterByProperty={
+                  onFilterByProperty &&
+                  (!traversablePredicates ||
+                    isTraversablePredicate(propertyInfo.iri, traversablePredicates))
+                    ? onFilterByProperty
+                    : undefined
+                }
               />
             ) : (
               <div className="inspector-error-card">
