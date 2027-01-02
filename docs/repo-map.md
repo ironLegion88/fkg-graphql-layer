@@ -391,6 +391,6 @@ Requirement-ID prefixes: `PG` goals, `UW` user workflows, `AR` architecture, `OP
 
 ## 10. Branches
 
-`main` is the integration branch and the only long-lived branch. Work lands on it through pull requests from short-lived `feat/…`, `fix/…`, `docs/…` and `chore/…` branches, which are deleted after they merge.
+`main` and `develop` are the long-lived branches. Work lands on `develop` through pull requests from short-lived `feat/…`, `fix/…`, `docs/…` and `chore/…` branches, which are deleted after they merge. Releases go from `develop` to `main` through a pull request. CI runs for both branches.
 
 The Sprint 1 and Sprint 2 sprint, batch and feature branches were deleted on 2026-12-19. All of their commits are reachable from `main`; the merge commits in its history name each one.

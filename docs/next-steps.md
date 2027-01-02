@@ -1,6 +1,6 @@
 # Next Steps
 
-Started 2026-11-28 after the code audit; last updated 2026-12-27. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
+Started 2026-11-28 after the code audit; last updated 2027-01-02. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
 
 Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 
@@ -12,7 +12,7 @@ Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 | 2 | Spike: load the main FKG repository's recipe data into this explorer | Explorer runs on the real data; findings in `docs/spikes/` | **Done** (`PR #4` merged into `main` at `9f68df0`) |
 | 3 | Remediation, first slice: a real-backend browser test project, stop inventing status (C5), one reducer for graph state (C1, C2) | New tests pass against the real backend; pull request open | **Done** (`PR #6` merged into `main` at `9d39051`) |
 | 4 | Remediation, second slice: "Load more" (C3), the HermiT build call (C6), the fragment bypass and stable error codes (C8), rollback and XML entity bounds (C12), serious accessibility violations (C13), tests that could not fail | New tests fail before the fix and pass after it, including against the real backend; CI green | **Done** (`PR #8` merged into `main` at `6efdb38`) |
-| 5 | Scope decisions: documentation only; can run alongside 6 | Decisions 1, 2, 5 and 6 are made and marked in section 4; the Ontodia superseding ADR, the explanation deferral and the reasoning-profiles ADR are recorded; the spec revision for Definition of Done (§26) items 3, 7, 8 and 9 and the restated scale gates is merged; requirement text is marked, not deleted | Not started (waits on decisions 1, 2, 5 and 6) |
+| 5 | Scope decisions: documentation only; can run alongside 6 | Decisions 1, 2, 5 and 6 are made and marked in section 4; the Ontodia superseding ADR and the ADR for reasoning and explanations are recorded; the spec revision for Definition of Done (§26) items 3, 7, 8 and 9 and the restated scale gates is merged; requirement text is marked, not deleted | In progress (the decisions are made; the ADRs and the spec revision remain) |
 | 6 | Slice 3a: the gate (section 3, item 12) | Branch protection on `main` requires pytest, vitest, ESLint, the build and the real-backend browser project; the pull request's CI run shows both Playwright projects with their test counts, the schema snapshot check and the document and mock validation; the 3a follow-ups are merged | **Done** (`PR #14` merged into `main` at `af22d52`) |
 | 7 | Slice 3b: bounded, correct backend; after 6 | On the recipe store: search "recipes" returns label matches only; search "Paneer" p95 under 300 ms; a 50-node hub page under 500 ms; `list_properties` under 500 ms; the overview served from a build-keyed cache after its first request; 8 concurrent common-word searches complete without `TIMEOUT`; limit, offset, deadline and budget tests pass against a real temporary store | **Done** (on the 241,805-triple recipe store, busy laptop, p95: "salt" 50-node page 125 ms vs 1,153 ms, `list_properties` 5 ms vs 2,627 ms, overview after its first request 6 ms vs 7,511 ms, 8 concurrent "recipes" searches with no timeouts vs 8 timeouts, "recipes" 99 matches vs 16,935; "Paneer" (342 matches) is faster than on `main` at p50 ~240 ms vs 300 ms, while p95 was 345–375 ms on the busy laptop and still needs to be confirmed against the 300 ms target on an idle machine) |
 | 8 | Slice 3c: frontend controls; after 7 | Each control has a real-backend test that failed before the fix; a reload keeps the graph and its edges; opening a shared link does not overwrite the stored session; a subset preview confirmation followed by "Load more" reaches page two and leaves the filter panel as it was | **Done** (in slice 3c) |
@@ -25,7 +25,7 @@ Milestones 5-12 are condensed from section 7 of `docs/architecture-audit-2026-12
 
 ## 2. Merge policy
 
-Every change reaches `main` through a pull request that is merged on GitHub with a merge commit once CI passes (see "Contributing" in `README.md`). CI on `main` is a required gate (see decision 7); whether an independent review of the diff is also required remains open.
+Every change reaches `develop` through a pull request that is merged on GitHub with a merge commit once CI passes, and `develop` reaches `main` through a release pull request (see "Contributing" in `README.md`). CI on `main` is a required gate (see decision 7); whether an independent review of the diff is also required remains open.
 
 ## 3. Remediation that needs no decision
 
@@ -33,7 +33,7 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
 
 1. **[Done in slice 2] C3, "Load more":** keep a cursor per entity and filter set so page two is reachable. (Remaining: multi-hop waits on decision 4 below.)
 2. **[Done in slice 2] C13, accessibility:** fix contrast, name the command-palette input, add focus traps to the explanation and session dialogs; fail the axe test on serious violations. (Remaining: moderate `region` landmarks and canvas node keyboard navigation.)
-3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Slice 3a: `hermit` builds now record `"consistent"` in the build manifest and the HermiT artefact triple is dropped. Remaining: validation reporting, mapping a failing worker to "inconsistent", and explanations wait on decisions 1 and 2 below.)
+3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Slice 3a: `hermit` builds now record `"consistent"` in the build manifest and the HermiT artefact triple is dropped. Remaining: validation reporting, mapping a failing worker to "inconsistent", and explanations, in scope since decisions 1 and 2 below.)
 4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
 5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: authentication waits on decision 3 below; rate and size limits and the telemetry operation name remain.)
 6. **[Done in slice 3b] C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
@@ -45,7 +45,7 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
     - [Done in slice 3a] Log the original cause when a resolver error becomes `INTERNAL_ERROR`. `_raise_graphql_error` (`api/graphql_schema.py:612-646`) raises `from None`, so the server log loses the traceback.
     - [Done in slice 3a] Choose `INVALID_CURSOR` from the exception type, not by finding "cursor" in the message (`services/graph_service.py:146`).
     - [Done in slice 3c] Record one undo step per preview confirmation. A confirmation that mixes directions pushes one history entry per direction (`frontend/src/App.tsx`, the bucket loop around line 744).
-    - [Done in slice 3a] Report the HermiT worker's own error message. Its diagnostics preferred stderr, where owlready2's normal banner hid that message (`ingestion/reasoners/hermit_provider.py`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
+    - [Done in slice 3a] Report the HermiT worker's own error message. Its diagnostics preferred stderr, where owlready2's normal banner hid that message (`ingestion/reasoners/hermit_provider.py`). Reporting every worker failure as "inconsistent" is the larger C6 problem, in scope since decision 2.
 12. **Slice 3 split (2026-12-19).** Slice 3 lands as three pull requests, after a docs pull request:
     - [Done in slice 3a] 3a, the gate: item 9 and item 11 bullets 1, 2 and 4, plus stripping the HermiT artefact triple, recording build consistency, and contract checks.
     - [Done in slice 3b] 3b, bounds: item 6, plus the first step of C11 (deprecate the five legacy fields without removing them) and a cap on `compare`.
@@ -59,17 +59,17 @@ Work that depends on one of these waits until it is decided.
 
 **From the status report, section 9.5**
 
-1. **Is the "Why?" explanation in scope?** Implement real justifications (large, may need another reasoner), or defer formally and return the unavailable code.
-2. **Is full OWL 2 DL reasoning required now?** Repair and default to HermiT, or accept the parity profile and label builds as non-DL.
+1. **Is the "Why?" explanation in scope?** **Decided 2027-01-02: yes.** Inferred facts get real justifications. A trial on Wine shows a route: the Pellet 2.3.1 command line bundled with `owlready2` explained a type, a subclass and a property-value inference in 2.5–4 s each with `--method black` (its default method fails with a null pointer error). Still to settle: Pellet's licence terms, cost on a larger ontology, and whether proofs are computed on demand or at build time.
+2. **Is full OWL 2 DL reasoning required now?** **Decided 2027-01-02: yes.** A HermiT build of Wine takes about 19 s and infers 756 facts the parity profile misses. It also lacks 754 that parity has, mostly because HermiT's output names only the nearest classes, so a complete build needs HermiT followed by the hierarchy closure. Still to settle: which manifests use it by default, and time and memory limits for a larger ontology.
 3. **What is the authentication model?** Public read-only explorer with protected operator commands, or authentication throughout.
 4. **Where does multi-hop live?** Server-side bounded traversal, or a corrected client loop.
-5. **Sprint 3 (Ontodia prototype):** run its feasibility batch alongside remediation, or wait.
-6. **What counts as the Food ontology for performance gates?** Extend the synthetic fixture, wait for a real ontology, or restate the gates for the small tier. The recipe spike (`docs/spikes/2026-12-07-fkg-recipes.md`) informs this.
+5. **Sprint 3 (Ontodia prototype):** run its feasibility batch alongside remediation, or wait. **Decided 2027-01-02: dropped for now.** The explorer stays on Cytoscape.js and cosmos.gl.
+6. **What counts as the Food ontology for performance gates?** Extend the synthetic fixture, wait for a real ontology, or restate the gates for the small tier. The recipe spike (`docs/spikes/2026-12-07-fkg-recipes.md`) informs this. **Decided 2027-01-02: the real recipe data.** The richer food ontology joins it when it is available.
 7. **What is the merge gate?** **Decided 2026-12-19 for CI:** branch protection on `main` requires the `backend (py3.11)`, `backend (py3.15)`, `frontend-unit`, `frontend-lint`, `frontend-build` and `e2e-real-backend` checks, and applies to administrators; `e2e-chromium` is advisory. Still open: whether an independent review of the diff is also a merge gate.
 
 **Added 2026-11-28**
 
-8. **Add a `develop` branch?** With one, work integrates there and reaches `main` in releases. Without it, every pull request merges straight into `main`.
+8. **Add a `develop` branch?** With one, work integrates there and reaches `main` in releases. Without it, every pull request merges straight into `main`. **Decided 2027-01-02: yes.** Work integrates on `develop` and reaches `main` in release pull requests.
 9. **Decided 2026-12-19: old branches and worktrees deleted.** The merged sprint, batch and feature branches were deleted locally and on GitHub, along with four stale worktrees. Every commit they held is reachable from `main`.
 10. **Adopt two git rules from a related project?** They are committing small changes directly to `main`, and merging locally with `git merge --no-ff`. Neither is used here; both conflict with the pull-request workflow in section 2.
 11. **Which paper angle?** See section 5.4.
