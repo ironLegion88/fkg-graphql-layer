@@ -38,7 +38,6 @@
   border: 1px solid #c5dad3;
 }
 
-.resource-kind-badge.class,
 .resource-kind-badge.owl_class {
   background: #eef2ff;
   color: #3730a3;
@@ -48,17 +47,29 @@
 .resource-kind-badge.object_property,
 .resource-kind-badge.datatype_property,
 .resource-kind-badge.annotation_property,
-.resource-kind-badge.property {
+.resource-kind-badge.rdf_property {
   background: #fdf2f8;
   color: #9d174d;
   border-color: #fbcfe8;
 }
 
-.resource-kind-badge.individual,
 .resource-kind-badge.named_individual {
   background: #ecfdf5;
   color: #065f46;
   border-color: #a7f3d0;
+}
+
+.resource-kind-badge.ontology,
+.resource-kind-badge.datatype {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.resource-kind-badge.unknown {
+  background: #f3f4f6;
+  color: #4b5563;
+  border-color: #d1d5db;
 }
 
 .resource-actions-bar {
@@ -277,6 +288,7 @@
 /* Annotations & Key-Value lists */
 .annotations-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 12px;
 }
@@ -295,11 +307,38 @@
   color: #567069;
   width: 35%;
   word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .annotation-val {
   color: #173b37;
   word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.annotation-link {
+  color: #1d635c;
+  text-decoration: underline;
+  word-break: break-all;
+}
+
+.annotation-link:hover {
+  color: #134e48;
+}
+
+.datatype-chip {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f0;
+  border: 1px solid #dbe1d8;
+  color: #354e49;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-wrap: anywhere;
 }
 
 /* Badges row for graphs and builds */

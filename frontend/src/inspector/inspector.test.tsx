@@ -8,6 +8,13 @@ import { isTraversablePredicate } from './propertyUtils'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import { InspectorPanel } from './InspectorPanel'
+import {
+  findImageUri,
+  formatDatatype,
+  isClassKind,
+  isPropertyKind,
+  safeExternalUrl,
+} from './semanticKind'
 import type {
   ResourceMetadata,
   ClassInfo,
@@ -35,7 +42,7 @@ describe('Semantic Inspector Components', () => {
       prefix: 'wine',
       local_name: 'ChateauMargaux',
     },
-    semantic_kind: 'Wine',
+    semantic_kind: 'NAMED_INDIVIDUAL',
     asserted_types: ['http://example.org/wine#Bordeaux'],
     inferred_types: ['http://example.org/wine#Wine', 'http://example.org/wine#RedWine'],
     labels: [
@@ -356,6 +363,282 @@ describe('Semantic Inspector Components', () => {
     expect(html).toContain('Consistency')
   })
 
+  it('InspectorPanel and ResourceInspector do not treat ClassicWine individual as a class', () => {
+    const classicWine: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/ClassicWine',
+      semantic_kind: 'NAMED_INDIVIDUAL',
+      asserted_types: ['http://example.org/ClassicWine'],
+      inferred_types: [],
+      annotations: [],
+    }
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(['resource-metadata', classicWine.iri], classicWine)
+    const panelHtml = renderToString(
+      <QueryClientProvider client={queryClient}>
+        <InspectorPanel selectedId={classicWine.iri} />
+      </QueryClientProvider>,
+    )
+    expect(panelHtml).toMatch(/id="tab-resource"[^>]*aria-selected="true"/)
+    expect(panelHtml).toMatch(/id="tab-class"[^>]*aria-selected="false"/)
+
+    const resourceHtml = renderToString(
+      <ResourceInspector metadata={classicWine} onInspectClass={() => {}} />,
+    )
+    expect(resourceHtml).not.toContain('Class View')
+  })
+
+  it('InspectorPanel does not auto-open Property tab for annotation or RDF properties', () => {
+    for (const kind of ['ANNOTATION_PROPERTY', 'RDF_PROPERTY']) {
+      const propMeta: ResourceMetadata = {
+        ...mockResourceMetadata,
+        iri: `http://example.org/${kind}`,
+        semantic_kind: kind,
+        asserted_types: [`http://example.org/${kind}`],
+        inferred_types: [],
+        annotations: [],
+      }
+      const queryClient = createTestQueryClient()
+      queryClient.setQueryData(['resource-metadata', propMeta.iri], propMeta)
+      const panelHtml = renderToString(
+        <QueryClientProvider client={queryClient}>
+          <InspectorPanel selectedId={propMeta.iri} />
+        </QueryClientProvider>,
+      )
+      expect(panelHtml).toMatch(/id="tab-resource"[^>]*aria-selected="true"/)
+      expect(panelHtml).toMatch(/id="tab-property"[^>]*aria-selected="false"/)
+
+      const resourceHtml = renderToString(
+        <ResourceInspector metadata={propMeta} onInspectProperty={() => {}} />,
+      )
+      expect(resourceHtml).not.toContain('Property View')
+    }
+
+    const propNamedIndividual: ResourceMetadata = {
+      ...mockResourceMetadata,
+      iri: 'http://example.org/hasProperty',
+      semantic_kind: 'NAMED_INDIVIDUAL',
+      asserted_types: ['http://example.org/hasProperty'],
+      inferred_types: [],
+      annotations: [],
+    }
+    const individualHtml = renderToString(
+      <ResourceInspector metadata={propNamedIndividual} onInspectProperty={() => {}} />,
+    )
+    expect(individualHtml).not.toContain('Property View')
+  })
+
+  it('ResourceInspector blocks unsafe URLs in img src and a href', () => {
+    const unsafeMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'javascript:alert(1)//x.png', language: null },
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/thumbnail', value: 'data:image/svg+xml,<svg/>', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'JaVaScRiPt:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '  https://example.org/leading-space', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: '\u0001javascript:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'java\tscript:alert(1)', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'http:/evil.example/path', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'http://good.example@evil.example/path', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/\u202egpj.exe', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/\u200bpath', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: `https://example.org/${'a'.repeat(2030)}`, language: null },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={unsafeMeta} />)
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('<a ')
+  })
+
+  it('ResourceInspector renders normalized safeUrl as both href and link text', () => {
+    const idnMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'https://münchen.de/straße',
+          language: null,
+        },
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'HtTpS://example.org/mixed',
+          language: null,
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={idnMeta} />)
+    expect(html).toContain('href="https://xn--mnchen-3ya.de/stra%C3%9Fe"')
+    expect(html).toContain('>https://xn--mnchen-3ya.de/stra%C3%9Fe</a>')
+    expect(html).toContain('href="https://example.org/mixed"')
+    expect(html).toContain('>https://example.org/mixed</a>')
+    expect(html).not.toContain('href="HtTpS://example.org/mixed"')
+  })
+
+  it('ResourceInspector renders sourceUrl ending in .jpg as a safe link, not an image', () => {
+    const sourceUrlImageMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl',
+          value: 'https://example.org/recipes/photo.jpg',
+          language: null,
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={sourceUrlImageMeta} />)
+    expect(html).not.toContain('<img')
+    expect(html).toContain('href="https://example.org/recipes/photo.jpg"')
+    expect(html).toContain('target="_blank"')
+    expect(html).toContain('rel="noopener noreferrer"')
+  })
+
+  it('ResourceInspector reports no source graph recorded when provenance is empty', () => {
+    const emptyProvMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      source_graphs: [],
+      build_id: null,
+    }
+    const html = renderToString(<ResourceInspector metadata={emptyProvMeta} />)
+    expect(html).toContain('No source graph recorded')
+    expect(html).not.toContain('Default store graph')
+  })
+
+  it('semanticKind helpers enforce exact kinds, safe URLs, image predicates, and compact datatypes', () => {
+    expect(isClassKind('OWL_CLASS')).toBe(true)
+    expect(isClassKind('owl_class')).toBe(false)
+    expect(isClassKind('NAMED_INDIVIDUAL')).toBe(false)
+    expect(isClassKind(undefined)).toBe(false)
+
+    expect(isPropertyKind('OBJECT_PROPERTY')).toBe(true)
+    expect(isPropertyKind('DATATYPE_PROPERTY')).toBe(true)
+    expect(isPropertyKind('ANNOTATION_PROPERTY')).toBe(false)
+    expect(isPropertyKind('RDF_PROPERTY')).toBe(false)
+
+    expect(safeExternalUrl('https://example.org/recipes/test-sprout-bowl')).toBe(
+      'https://example.org/recipes/test-sprout-bowl',
+    )
+    expect(safeExternalUrl('http://example.org/a')).toBe('http://example.org/a')
+    expect(safeExternalUrl('HtTpS://example.org/mixed')).toBe('https://example.org/mixed')
+    expect(safeExternalUrl('https://münchen.de/straße')).toBe(
+      'https://xn--mnchen-3ya.de/stra%C3%9Fe',
+    )
+    expect(safeExternalUrl('https://example.org/@chef')).toBe('https://example.org/@chef')
+    const maxLenUrl = `https://example.org/${'a'.repeat(2048 - 'https://example.org/'.length)}`
+    expect(maxLenUrl.length).toBe(2048)
+    expect(safeExternalUrl(maxLenUrl)).toBe(maxLenUrl)
+
+    for (const bad of [
+      '',
+      'javascript:alert(1)',
+      'JaVaScRiPt:alert(1)',
+      'javascript:alert(1)//x.png',
+      'data:text/html,<script>alert(1)</script>',
+      'data:image/svg+xml,<svg/>',
+      'DaTa:image/png;base64,AAAA',
+      'vbscript:msgbox(1)',
+      'ftp://example.org/file',
+      'http:/evil.example/path',
+      'http:evil.example/path',
+      'http:///evil.example/path',
+      'http:\\\\evil.example/path',
+      'http://',
+      'https://?query=1',
+      'https://#frag',
+      'http://good.example@evil.example/path',
+      'https://good.example:pass@evil.example/',
+      'http://@evil.example/path',
+      'http://:@evil.example/path',
+      ' https://example.org/leading-space',
+      '\thttps://example.org/leading-tab',
+      '  javascript:alert(1)',
+      'https://example.org/\nnewline',
+      '\u0000https://example.org/nul',
+      '\u0001javascript:alert(1)',
+      'java\tscript:alert(1)',
+      'https://example.org/del\u007f',
+      'https://example.org/\u0085nel',
+      'https://example.org/\u200bzwsp',
+      'https://example.org/\u202egpj.exe',
+      'https://example.org/\u2066bidi\u2069',
+      'https://example.org/\u061calm',
+      'https://example.org/\u2060wj',
+      'https://example.org/\ufeffbom',
+      `https://example.org/${'a'.repeat(2049 - 'https://example.org/'.length)}`,
+      'not a url',
+    ]) {
+      expect(safeExternalUrl(bad)).toBeNull()
+    }
+
+    const imgMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'javascript:alert(1)//x.png', language: null },
+        { predicate_iri: 'http://xmlns.com/foaf/0.1/thumbnail', value: 'data:image/svg+xml,<svg/>', language: null },
+        { predicate_iri: 'https://fkg-india.org/ontology/recipes#sourceUrl', value: 'https://example.org/photo.jpg', language: null },
+        { predicate_iri: 'http://example.org/sourceImageUrl', value: 'https://example.org/photo.png', language: null },
+      ],
+    }
+    expect(findImageUri(imgMeta)).toBeNull()
+    expect(
+      findImageUri({
+        ...mockResourceMetadata,
+        annotations: [
+          { predicate_iri: 'http://xmlns.com/foaf/0.1/depiction', value: 'https://example.org/margaux.jpg', language: null },
+        ],
+      }),
+    ).toBe('https://example.org/margaux.jpg')
+    for (const pred of [
+      'https://schema.org/thumbnailUrl',
+      'https://schema.org/logo',
+      'http://xmlns.com/foaf/0.1/img',
+    ]) {
+      expect(
+        findImageUri({
+          ...mockResourceMetadata,
+          annotations: [{ predicate_iri: pred, value: 'https://example.org/icon.png', language: null }],
+        }),
+      ).toBe('https://example.org/icon.png')
+    }
+
+    expect(formatDatatype('http://www.w3.org/2001/XMLSchema#integer')).toBe('xsd:integer')
+    expect(formatDatatype('http://www.w3.org/2001/XMLSchema#string')).toBe('xsd:string')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', null)).toBe('rdf:langString')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', undefined)).toBe('rdf:langString')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', 'hi')).toBeNull()
+    expect(formatDatatype('http://www.w3.org/2001/XMLSchema#')).toBe('http://www.w3.org/2001/XMLSchema#')
+    expect(formatDatatype('http://www.w3.org/1999/02/22-rdf-syntax-ns#')).toBe('http://www.w3.org/1999/02/22-rdf-syntax-ns#')
+    expect(formatDatatype('http://example.org/custom#unit')).toBe('unit')
+    expect(formatDatatype(null)).toBeNull()
+    expect(formatDatatype(undefined)).toBeNull()
+  })
+
+  it('ResourceInspector renders datatype chips, hides redundant rdf:langString, and tags rows', () => {
+    const typedMeta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      annotations: [
+        {
+          predicate_iri: 'https://fkg-india.org/ontology/recipes#prepTimeMinutes',
+          value: '15',
+          language: null,
+          datatype: 'http://www.w3.org/2001/XMLSchema#integer',
+        },
+        {
+          predicate_iri: 'http://www.w3.org/2004/02/skos/core#altLabel',
+          value: 'अंकुरित दाल',
+          language: 'hi',
+          datatype: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString',
+        },
+      ],
+    }
+    const html = renderToString(<ResourceInspector metadata={typedMeta} />)
+    expect(html).toContain('data-testid="annotation-row"')
+    expect(html).toContain('data-predicate="https://fkg-india.org/ontology/recipes#prepTimeMinutes"')
+    expect(html).toContain('xsd:integer')
+    expect(html).toContain('title="http://www.w3.org/2001/XMLSchema#integer"')
+    expect(html).toContain('@<!-- -->hi')
+    expect(html).not.toContain('rdf:langString')
+  })
+
   it('InspectorPanel defaults to the Class tab when cached metadata has semantic_kind OWL_CLASS', () => {
     const queryClient = createTestQueryClient()
     const classIri = 'http://example.org/wine#Wine'
@@ -374,5 +657,18 @@ describe('Semantic Inspector Components', () => {
       </QueryClientProvider>,
     )
     expect(html).toMatch(/id="tab-class"[^>]*aria-selected="true"/)
+  })
+
+  it('ResourceInspector shortens the build chip id and lowercases the kind badge class', () => {
+    const buildId = 'bld_0123456789abcdef'
+    const meta: ResourceMetadata = {
+      ...mockResourceMetadata,
+      semantic_kind: 'OBJECT_PROPERTY',
+      build_id: buildId,
+    }
+    const html = renderToString(<ResourceInspector metadata={meta} />)
+    expect(html).toContain(`title="Store Build: ${buildId}"`)
+    expect(html).toContain('<span>build:<!-- -->bld_012345</span>')
+    expect(html).toContain('class="resource-kind-badge object_property"')
   })
 })

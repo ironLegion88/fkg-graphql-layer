@@ -24,8 +24,8 @@ graphql_layer/
 ├── fixtures/               Generated Food ontology + profile (no committed build manifest; used by real-backend Food tests)
 ├── scripts/                Fixture, label, and FKG recipe-spike converters (`convert_fkg_recipes.py`)
 ├── benchmarks/             GraphDB-vs-Oxigraph parity script (does not run at this commit); FKG spike API benchmark (`fkg_spike_benchmark.py`)
-├── tests/                  pytest (260 tests)
-├── frontend/               React 19 + TypeScript + Vite explorer (vitest 230, Playwright 32 mocked + 35 real-backend)
+├── tests/                  pytest (296 tests)
+├── frontend/               React 19 + TypeScript + Vite explorer (vitest 239, Playwright 32 mocked + 38 real-backend)
 ├── docs/                   Requirements, plans, spike reports, and historical reports (see section 9 for which to trust)
 ├── README.md               Human quick start and honest status
 ├── constraints.txt         Exact dependency versions for CI and local installs (`pip install -c`); ranges stay in `pyproject.toml`
@@ -74,10 +74,10 @@ The store keeps provenance in named graphs:
 | File | Lines | Role | Key symbols and anchors |
 |---|---:|---|---|
 | `main.py` | 157 | App entry | `lifespan` :27 (loads profile, opens store, builds repositories and services); `get_graphql_context` :65; `/health` :101; `/health/readiness` :107 |
-| `api/graphql_schema.py` | 1166 | All GraphQL types, mappers and the 21 resolvers | Types :68-497; `GraphPathStep` :222; `GraphPath` :235; `_to_api_entity` :509 (always emits `OntologyEntity` with `kind`); `TraversalInput` :195; `SearchInput` :562; role helpers `_graph_service` :593, `_ontology_service` :600; `_graphql_error_boundary` :660; `class Query` :676; `FKGSchema` :1113; `schema = …` :1133 with `auto_camel_case=False` |
+| `api/graphql_schema.py` | 1170 | All GraphQL types, mappers and the 21 resolvers | Types :68-501; `GraphPathStep` :222; `GraphPath` :235; `AnnotationType` :308 (nullable `datatype`); `_to_api_annotation` :335; `_to_api_entity` :513 (always emits `OntologyEntity` with `kind`); `TraversalInput` :195; `SearchInput` :566; role helpers `_graph_service` :597, `_ontology_service` :604; `_graphql_error_boundary` :664; `class Query` :680; `FKGSchema` :1117; `schema = …` :1137 with `auto_camel_case=False` |
 | `api/security.py` | 124 | Strawberry extension | `on_operation` :29 (deadline + default role), `on_validate` :38 (depth/field counting, per-branch fragment cycle/DAG guard), `on_execute` :119 (timeout) |
 | `services/graph_service.py` | 289 | Facade used by resolvers | `GraphServiceLimits` :40; `search` :104; `get_expansion_preview` :149; `expand_graph` :190; `expand` :206; `find_path` :217; `compare_entities` :230; `_normalize_traversal` :257 |
-| `services/ontology_service.py` | 433 | Schema-browsing service with validation and per-build caches | `OntologyService` :56; `close` :82; `get_resource_metadata` :112; `get_class_info` :123; `get_property_info` :134; `get_class_instances` :145; `list_classes` :164; `list_properties` :186; `get_overview` :260 |
+| `services/ontology_service.py` | 441 | Schema-browsing service with validation, per-build caches, and normalized `build_id` | `OntologyService` :56; `close` :82; `get_resource_metadata` :112 (normalizes `"unknown"`/empty `build_id` to `None`); `get_class_info` :131; `get_property_info` :142; `get_class_instances` :153; `list_classes` :172; `list_properties` :194; `get_overview` :268 |
 | `services/validation.py` | 49 | Shared page, list and text length validators | `validate_page` :10; `validate_list_length` :26; `validate_text_length` :39 |
 | `services/exceptions.py` | 87 | Error codes and exceptions | `GraphQLErrorCode` :6 (18 codes); `GraphServiceError` :27; `EntityNotFoundError` :35; `InvalidArgumentError` :41; `InvalidTraversalError` :47; `InvalidCursorError` :53; `InvalidPredicateError` :59; `TraversalLimitError` :65; `PathBudgetExhaustedError` :71; `GraphTimeoutError` :77; `GraphBackendError` :83 |
 | `services/repository_factory.py` | 29 | Chooses the adapter from `GRAPH_BACKEND` | `create_graph_repository` :13 |
@@ -87,8 +87,8 @@ The store keeps provenance in named graphs:
 | `domain/ports.py` | 128 | Protocols the adapters implement | `GraphRepository` :23; `SemanticRepository` :89 |
 | `domain/traversal.py` | 122 | Pagination and opaque cursors | `InvalidCursorValue` :20; `paginate_relationships` :24; `encode_cursor` :80; `decode_cursor_offset` :91 |
 | `domain/ontology_profile.py` | 156 | Pydantic schema of the runtime profile | `LimitsConfig` :97; `OntologyPackage` :121; `load_ontology_profile` :146 (reads `ONTOLOGY_PROFILE`, default `config/wine-profile.yaml`) |
-| `adapters/oxigraph/repository.py` | 1102 | Entity, search, expansion, path, comparison | `OxigraphSettings` :66; `OxigraphGraphRepository` :96; `_search_entities` :366; `_search` :399; `_get_expansion_preview` :454; `_iter_relationship_keys` :509; `_collect_relationship_keys` :562; `_get_relationships` :618; `_expand_graph` :668; `_find_shortest_path` :786; `_build_graph_path` :931; `_compare_entities` :986; `_kind_for` :1056; `_label_for` :1065 |
-| `adapters/oxigraph/semantic_repository.py` | 437 | Resource/class/property metadata, lists, overview edges | `_get_resource_metadata` :152; `_get_class_info` :211; `_get_property_info` :275; `_list_classes` :349; `_list_properties` :365; `_get_class_instances` :382; `_get_inter_class_edges` :405 |
+| `adapters/oxigraph/repository.py` | 1114 | Entity, search, expansion, path, comparison | `OxigraphSettings` :66; `OxigraphGraphRepository` :96; `_search_entities` :366; `_search` :399; `_get_expansion_preview` :454; `_iter_relationship_keys` :509; `_collect_relationship_keys` :562; `_get_relationships` :618; `_expand_graph` :668; `_find_shortest_path` :786; `_build_graph_path` :931; `_compare_entities` :986; `_kind_for` :1056; `_label_for` :1065 (delegates to shared `_select_preferred_label` :1096) |
+| `adapters/oxigraph/semantic_repository.py` | 700 | Resource/class/property metadata, lists, overview edges; derives `semantic_kind` (one kind for multi-kind resources; all asserted types kept), splits asserted vs inferred types by named graph preserving overlap, extracts profile labels/descriptions, typed literal annotations, and outgoing `source_graphs` | `_semantic_kind_for` :107; `_normalize_literal_value` :136; `_get_resource_metadata` :296; `_get_class_info` :469; `_get_property_info` :538; `_list_classes` :612; `_list_properties` :628; `_get_class_instances` :645; `_get_inter_class_edges` :668 |
 | `core/telemetry.py` | 77 | Request logging | `TelemetryMiddleware` :21 |
 
 ### GraphQL queries → code
@@ -108,16 +108,16 @@ The full SDL is in `docs/schema.graphql`. There is no mutation or subscription t
 | `compare` | :805 | `GraphService.compare_entities` → `repository._compare_entities` (bounded sample of shared neighbours) |
 | `get_explanation` | :830 | none (stub) |
 | `get_active_profile` | :846 | in-memory profile + `active_build_id` |
-| `get_resource_metadata` | :889 | `OntologyService.get_resource_metadata` → `semantic_repository._get_resource_metadata` |
-| `get_class_info` | :902 | `OntologyService.get_class_info` → `semantic_repository._get_class_info` |
-| `list_classes` | :915 | `OntologyService.list_classes` → `semantic_repository._list_classes` (cached per build) |
-| `get_property_info` | :930 | `OntologyService.get_property_info` → `semantic_repository._get_property_info` |
-| `list_properties` | :943 | `OntologyService.list_properties` → `semantic_repository._list_properties` (cached per build) |
+| `get_resource_metadata` | :893 | `OntologyService.get_resource_metadata` → `semantic_repository._get_resource_metadata` |
+| `get_class_info` | :906 | `OntologyService.get_class_info` → `semantic_repository._get_class_info` |
+| `list_classes` | :919 | `OntologyService.list_classes` → `semantic_repository._list_classes` (cached per build) |
+| `get_property_info` | :934 | `OntologyService.get_property_info` → `semantic_repository._get_property_info` |
+| `list_properties` | :947 | `OntologyService.list_properties` → `semantic_repository._list_properties` (cached per build) |
 | `get_expansion_preview` | :958 | `GraphService.get_expansion_preview` → `repository._get_expansion_preview` (filtered by `direction`, `relations`, `include_inferred`) |
 | `search` | :977 | `GraphService.search` → `repository._search` |
 | `get_build_status` | :991 | reads `store-manifest.json` inside the resolver (defaults missing fields to `"unknown"`) |
-| `get_overview` | :1049 | `OntologyService.get_overview` (cached per build) |
-| `get_class_instances` | :1081 | `OntologyService.get_class_instances` → `semantic_repository._get_class_instances` |
+| `get_overview` | :1053 | `OntologyService.get_overview` (cached per build) |
+| `get_class_instances` | :1085 | `OntologyService.get_class_instances` → `semantic_repository._get_class_instances` |
 
 ---
 
@@ -160,9 +160,9 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 |---|---:|---|
 | `main.tsx` | 28 | Mounts `App` in a `QueryClientProvider`; `?benchmark=1` runs the renderer benchmark instead |
 | `App.tsx` | 2244 | Application workspace wiring (`graphWorkspaceReducer` + request sequencing/abort) and UI panels (see section map below) |
-| `api/graph.ts` | 623 | The GraphQL client, every query document (also exported together as `graphDocuments`), `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
-| `testing/mockGraphQL.ts` | 515 | The single source of mock API responses (`mockGraphQLResponse`), shared by `api/contract.test.ts` and `e2e/fixtures/mockApi.ts`; no Playwright import |
-| `interfaces/models.ts` | 300 | TypeScript types mirroring the API (snake_case fields, including `GraphPathStep`) |
+| `api/graph.ts` | 608 | The GraphQL client, every query document (also exported together as `graphDocuments`, selecting `Annotation.datatype` on `GetResourceMetadata`), `AbortSignal` support on expansion/preview/instances, and one fetch function per query |
+| `testing/mockGraphQL.ts` | 522 | The single source of mock API responses (`mockGraphQLResponse`, including a typed annotation on `GetResourceMetadata`), shared by `api/contract.test.ts` and `e2e/fixtures/mockApi.ts`; no Playwright import |
+| `interfaces/models.ts` | 303 | TypeScript types mirroring the API (snake_case fields, including `GraphPathStep` and nullable `Annotation.datatype`) |
 | `interfaces/renderers.ts` | 35 | Renderer prop contracts (`DetailGraphRenderer`, `OverviewGraphRenderer`) |
 | `graph/state.ts` | 1598 | Pure workspace reducer (`graphWorkspaceReducer`), per-filter expansion cursors (`nextCursorByFilter`, `canonicalExpansionFilterKey`), panel-scoped confirmed subset state (`confirmedFiltersByEntity`), live-budget multi-bucket runner (`executeExpansionTargets`), `shouldClearPendingCompatibility`, `capGraphToLimits`, `mergeExpansion`, `addStandaloneEntity`, undo/redo, `removeNode`, `collapseNodeExpansion`; `DEFAULT_VISIBLE_LIMITS` (500 / 1000) |
 | `graph/CytoscapeGraph.tsx` | 455 | Detail canvas; memoised stylesheet, selection sync, reduced-motion context, imperative handle (`fit`, `focusNode`, `runLayout`, camera and positions) |
@@ -182,8 +182,9 @@ Stack: React 19, TypeScript 6 (strict, `noUnusedLocals`, `verbatimModuleSyntax`)
 | `navigation/CommandPalette.tsx` | 307 | Ctrl+K palette |
 | `navigation/SemanticLegend.tsx` | 66 | Category legend |
 | `navigation/LanguageSelector.tsx` | 50 | Language dropdown |
-| `inspector/InspectorPanel.tsx` | 400 | Right panel: tabs and data fetching for the five inspectors |
-| `inspector/ResourceInspector.tsx` | 356 | Resource tab; also hosts the traversal controls |
+| `inspector/InspectorPanel.tsx` | 392 | Right panel: tabs and data fetching for the five inspectors; exact semantic-kind tab routing (`OBJECT_PROPERTY`/`DATATYPE_PROPERTY` only for Property auto-activation) |
+| `inspector/ResourceInspector.tsx` | 368 | Resource tab: safe `http:`/`https:` links, compact datatype chips (hiding `rdf:langString` when `@lang` is shown), image-predicate-gated depictions, outgoing graph provenance, and traversal controls |
+| `inspector/semanticKind.ts` | 126 | Pure helpers: `isClassKind`, `isPropertyKind`, `safeExternalUrl`, `isImagePredicate`, `findImageUri`, `formatDatatype` |
 | `inspector/propertyUtils.ts` | 22 | Pure helper matching property IRIs against traversable predicate names |
 | `inspector/ClassInspector.tsx` | 391 | Class tab |
 | `inspector/PropertyInspector.tsx` | 316 | Property tab |
@@ -267,7 +268,7 @@ Each directory has a matching `.css` file per component. Barrel files: `explorat
 
 ### Backend (`tests/`, pytest, `asyncio_mode = auto`)
 
-Counts are collected test items (260 in total, including 5 HermiT tests in `test_reasoning_providers.py` that require Java; 255 do not require Java), so parametrised cases count separately.
+Counts are collected test items (296 in total, including 5 HermiT tests in `test_reasoning_providers.py` that require Java; 291 do not require Java), so parametrised cases count separately.
 
 | File | Tests | Runs against |
 |---|---:|---|
@@ -307,19 +308,20 @@ Counts are collected test items (260 in total, including 5 HermiT tests in `test
 | `test_argument_validation.py` | 19 | Limit, offset, list-length, query-length validation and sorted class/property listings |
 | `test_ontology_service.py` | 4 | Sorted class lists, SPARQL aggregate counts and mid-method deadlines |
 | `test_ontology_service_cache.py` | 14 | Build-keyed overview/list caching, shielded cancellation, per-loop locks, shutdown drain and category resolution |
+| `test_semantic_metadata.py` | 36 | Semantic kinds, Wine asserted/inferred type split, overlap preservation, literal normalization and bounds, undeclared vocab guard, `recipe_sample.ttl` TBox parity and GraphQL `datatype`/`descriptions`, duplicate literal dedup, labels/imports-only types, deadline/usage probe, and `build_id` normalization |
 
-`tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node and inconsistent cases.
+`tests/fixtures/` holds small RDF files in each serialisation plus malformed, multilingual, blank-node, inconsistent, and invented recipe-shaped (`recipe_sample.ttl`) cases.
 
-### Frontend unit tests (vitest, 230 tests in 21 files, next to the code as `*.test.ts(x)`)
+### Frontend unit tests (vitest, 239 tests in 21 files, next to the code as `*.test.ts(x)`)
 
 They run in Node with no DOM library: components are rendered to a string with `react-dom/server`, so nothing can be clicked or typed and effects do not run. Pure-function tests (`graph/state.test.ts`, `accessibility/shortcuts.test.ts`, `accessibility/contrast.test.ts`, most of `session/session.test.tsx`, `graph/webglDetect.test.ts`) are real unit tests.
 
 `src/api/contract.test.ts` checks every document exported as `graphDocuments` from `src/api/graph.ts` against `docs/schema.graphql` and executes it against the mock responses in `src/testing/mockGraphQL.ts`, which `e2e/fixtures/mockApi.ts` also serves to the `chromium` project. A passing run says the mocks match the SDL; it says nothing about the backend.
 
-### Browser tests (`frontend/e2e/`, Playwright, 67 tests across 2 projects)
+### Browser tests (`frontend/e2e/`, Playwright, 70 tests across 2 projects)
 
 - `chromium` project (`32` tests in 10 specs): every spec calls `setupMockGraphQL` from `e2e/fixtures/mockApi.ts`, which answers all `**/graphql` requests with canned Food-flavoured data (`playwright.config.ts` starts only the Vite dev server).
-- `real-backend` project (`35` tests in 7 specs under `e2e/real-backend/`): `e2e/real-backend/fixtures/realServer.ts` (Wine via `config/rdf-sources.yaml`, tested in `workflow-state.spec.ts`, `status-and-paths.spec.ts`, `accessibility.spec.ts`, `session-links.spec.ts`, `controls.spec.ts`) and `e2e/real-backend/fixtures/foodServer.ts` (Food via `fixtures/food_ontology.owl` and `fixtures/food_preview_fixture.ttl`, tested in `load-more-food.spec.ts`, `preview-subset-food.spec.ts`) build stores in `os.tmpdir()` scratch directories and start real Uvicorn + Vite servers with zero API mocking.
+- `real-backend` project (`38` tests in 9 specs under `e2e/real-backend/`): `e2e/real-backend/fixtures/realServer.ts` (Wine via `config/rdf-sources.yaml`, tested in `accessibility.spec.ts`, `controls.spec.ts`, `semantic-metadata-wine.spec.ts`, `session-links.spec.ts`, `status-and-paths.spec.ts`, `workflow-state.spec.ts`), `e2e/real-backend/fixtures/foodServer.ts` (Food via `fixtures/food_ontology.owl` and `fixtures/food_preview_fixture.ttl`, tested in `load-more-food.spec.ts`, `preview-subset-food.spec.ts`), and `e2e/real-backend/fixtures/recipeServer.ts` (`tests/fixtures/recipe_sample.ttl` with `config/fkg-spike-profile.yaml`, tested in `recipe-inspector.spec.ts`) build stores in `os.tmpdir()` scratch directories and start real Uvicorn + Vite servers with zero API mocking.
 
 ---
 

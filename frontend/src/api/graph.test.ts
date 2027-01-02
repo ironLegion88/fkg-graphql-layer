@@ -186,7 +186,7 @@ describe('GraphQL Client Queries', () => {
     const mockMeta: ResourceMetadata = {
       iri: 'http://example.org/wine#ChateauMargaux',
       compact_iri: { full_iri: 'http://example.org/wine#ChateauMargaux', prefix: 'wine', local_name: 'ChateauMargaux' },
-      semantic_kind: 'Wine',
+      semantic_kind: 'NAMED_INDIVIDUAL',
       asserted_types: ['http://example.org/wine#Margaux'],
       inferred_types: ['http://example.org/wine#Wine'],
       labels: [{ value: 'Château Margaux', language: 'fr', predicate_iri: 'rdfs:label' }],
@@ -203,7 +203,7 @@ describe('GraphQL Client Queries', () => {
 
     const result = await getResourceMetadata('http://example.org/wine#ChateauMargaux')
     expect(result?.preferred_label).toBe('Château Margaux')
-    expect(result?.semantic_kind).toBe('Wine')
+    expect(result?.semantic_kind).toBe('NAMED_INDIVIDUAL')
     expect(result?.inferred_types).toContain('http://example.org/wine#Wine')
   })
 

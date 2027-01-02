@@ -6,7 +6,7 @@ import asyncio
 import time
 import weakref
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeVar
 
 from domain.ontology_profile import OntologyPackage
@@ -115,10 +115,18 @@ class OntologyService:
         deadline: float | None = None,
     ) -> ResourceMetadata | None:
         _check_deadline(deadline)
-        return await self._semantic_repository.get_resource_metadata(
+        meta = await self._semantic_repository.get_resource_metadata(
             iri,
             deadline=deadline,
         )
+        if meta is None:
+            return None
+        normalized_build_id = (
+            self._build_id
+            if self._build_id and self._build_id != "unknown"
+            else None
+        )
+        return replace(meta, build_id=normalized_build_id)
 
     async def get_class_info(
         self,

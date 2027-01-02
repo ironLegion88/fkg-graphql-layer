@@ -111,6 +111,7 @@ export interface Annotation {
   predicate_iri: string
   value: string
   language: string | null
+  datatype?: string | null
 }
 
 export interface ResourceMetadata {

@@ -194,7 +194,8 @@ async def test_semantic_info_and_metadata_check_deadline_mid_method(
         def quads_for_pattern(self, s=None, p=None, o=None, g=None):
             for quad in original_store.quads_for_pattern(s, p, o, g):
                 # Advance past deadline=1.0 once the first type/label quad is fetched.
-                if p is not None and hasattr(p, "value") and p.value.endswith(("type", "subClassOf", "domain", "label")):
+                pred = p if p is not None else quad.predicate
+                if hasattr(pred, "value") and pred.value.endswith(("type", "subClassOf", "domain", "label")):
                     clock.now = 2.0
                 yield quad
 

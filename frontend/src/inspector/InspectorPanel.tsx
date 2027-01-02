@@ -22,6 +22,7 @@ import { ResourceInspector } from './ResourceInspector'
 import { ClassInspector } from './ClassInspector'
 import { PropertyInspector } from './PropertyInspector'
 import { isTraversablePredicate } from './propertyUtils'
+import { isClassKind, isPropertyKind } from './semanticKind'
 import { ConsistencyPanel } from './ConsistencyPanel'
 import { ProvenancePanel } from './ProvenancePanel'
 import './InspectorPanel.css'
@@ -87,18 +88,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     enabled: !!selectedId,
   })
 
-  // Detect semantic kind
-  const semanticKind = metadata?.semantic_kind?.toLowerCase() || ''
-  const isClass =
-    semanticKind === 'class' ||
-    semanticKind === 'owl_class' ||
-    metadata?.asserted_types.some((t) => t.toLowerCase().includes('class')) ||
-    false
-
-  const isProperty =
-    semanticKind.includes('property') ||
-    metadata?.asserted_types.some((t) => t.toLowerCase().includes('property')) ||
-    false
+  // Match exact semantic kinds
+  const isClass = isClassKind(metadata?.semantic_kind)
+  const isProperty = isPropertyKind(metadata?.semantic_kind)
 
   // Derive default active tab
   let defaultTab: InspectorTab = 'resource'
