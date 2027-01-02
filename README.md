@@ -183,8 +183,8 @@ The completion reports under `docs/` record what was claimed at the time. Severa
 
 ## Contributing
 
-- Open a GitHub issue for anything non-trivial, then branch from `main` as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`.
-- Land every change through a pull request merged on GitHub with a merge commit. Do not commit to `main` directly, and do not squash or rebase-merge.
+- Open a GitHub issue for anything non-trivial, then branch from `develop` as `feat/<issue#>-<topic>`, `fix/…`, `docs/…` or `chore/…`.
+- Land every change through a pull request into `develop`, merged on GitHub with a merge commit. Releases go from `develop` to `main` through their own pull request. Do not commit to `develop` or `main` directly, and do not squash or rebase-merge.
 - Use small Conventional Commits: `type(scope): subject`, with the subject at 50 characters or fewer and any body as one-line bullets.
 - Run pytest, ruff, the frontend unit tests, ESLint, the build and the real-backend browser tests before merging; CI runs all of them.
 - When a change fixes something listed as broken here or in `docs/repo-map.md`, update that text in the same change.
