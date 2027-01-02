@@ -15,10 +15,23 @@ import {
   ListFilter,
 } from 'lucide-react'
 import type { GraphEntity, ComparisonResult } from '../interfaces/models'
-import { compareEntities, searchEntities } from '../api/graph'
+import { advancedSearch, compareEntities, MAX_SEARCH_QUERY_LENGTH } from '../api/graph'
 import { HierarchyTreeView } from '../views/HierarchyTreeView'
 import { buildComparisonTree } from '../views/treeBuilders'
 import './EntityComparison.css'
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function sharedNeighborsSummary(
+  result: Pick<
+    ComparisonResult,
+    'shared_neighbors' | 'shared_neighbors_total' | 'shared_neighbors_truncated'
+  >,
+): string {
+  if (result.shared_neighbors_truncated) {
+    return `${result.shared_neighbors.length} of ${result.shared_neighbors_total}`
+  }
+  return `${result.shared_neighbors.length}`
+}
 
 export interface EntityComparisonProps {
   currentEntity?: GraphEntity | null
@@ -80,8 +93,11 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingA(true)
       try {
-        const results = await searchEntities(searchAQuery.trim())
-        setSearchResultsA(results.slice(0, 6))
+        const result = await advancedSearch({
+          query: searchAQuery.trim(),
+          limit: 6,
+        })
+        setSearchResultsA(result.entities.slice(0, 6))
       } catch {
         setSearchResultsA([])
       } finally {
@@ -99,8 +115,11 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
     const timer = setTimeout(async () => {
       setIsSearchingB(true)
       try {
-        const results = await searchEntities(searchBQuery.trim())
-        setSearchResultsB(results.slice(0, 6))
+        const result = await advancedSearch({
+          query: searchBQuery.trim(),
+          limit: 6,
+        })
+        setSearchResultsB(result.entities.slice(0, 6))
       } catch {
         setSearchResultsB([])
       } finally {
@@ -270,6 +289,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
                 type="text"
                 className="slot-input"
                 placeholder="Search or enter Entity A..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={searchAQuery}
                 onChange={(e) => {
                   const val = e.target.value
@@ -330,6 +350,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
                 type="text"
                 className="slot-input"
                 placeholder="Search or enter Entity B..."
+                maxLength={MAX_SEARCH_QUERY_LENGTH}
                 value={searchBQuery}
                 onChange={(e) => {
                   const val = e.target.value
@@ -620,7 +641,7 @@ export const EntityComparison: React.FC<EntityComparisonProps> = ({
               <div className="diff-section">
                 <div className="diff-section-header">
                   <Users size={16} aria-hidden="true" />
-                  <h5>Shared Neighbors ({comparisonResult.shared_neighbors.length})</h5>
+                  <h5>Shared Neighbors ({sharedNeighborsSummary(comparisonResult)})</h5>
                 </div>
                 {comparisonResult.shared_neighbors.length > 0 ? (
                   <div className="shared-neighbors-chips">

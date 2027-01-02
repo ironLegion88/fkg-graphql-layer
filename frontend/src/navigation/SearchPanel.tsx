@@ -12,7 +12,12 @@ import {
   SlidersHorizontal,
   Check,
 } from 'lucide-react'
-import { advancedSearch, entityKind } from '../api/graph'
+import {
+  advancedSearch,
+  entityKind,
+  MAX_SEARCH_KINDS,
+  MAX_SEARCH_QUERY_LENGTH,
+} from '../api/graph'
 import type { ActiveProfile, GraphEntity } from '../interfaces/models'
 import './SearchPanel.css'
 
@@ -93,9 +98,15 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
 
   const handleKindToggle = (kind: string) => {
     setPage(0)
-    setSelectedKinds((prev) =>
-      prev.includes(kind) ? prev.filter((k) => k !== kind) : [...prev, kind],
-    )
+    setSelectedKinds((prev) => {
+      if (prev.includes(kind)) {
+        return prev.filter((k) => k !== kind)
+      }
+      if (prev.length >= MAX_SEARCH_KINDS) {
+        return prev
+      }
+      return [...prev, kind]
+    })
   }
 
   const handleClearSearch = () => {
@@ -127,6 +138,7 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
           <input
             id="advanced-search-input"
             type="search"
+            maxLength={MAX_SEARCH_QUERY_LENGTH}
             value={searchInput}
             onChange={(e) => {
               setSearchInput(e.target.value)
@@ -172,12 +184,14 @@ export const SearchPanel: React.FC<SearchPanelProps> = ({
             <div className="kind-checkbox-grid">
               {availableKinds.map((kind) => {
                 const checked = selectedKinds.includes(kind)
+                const atKindLimit = !checked && selectedKinds.length >= MAX_SEARCH_KINDS
                 return (
                   <button
                     key={kind}
                     type="button"
                     className={`kind-pill ${checked ? 'active' : ''}`}
                     onClick={() => handleKindToggle(kind)}
+                    disabled={atKindLimit}
                     aria-pressed={checked}
                   >
                     {checked && <Check size={11} />}

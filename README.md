@@ -17,6 +17,7 @@ An audit on 2026-11-21 found that Sprint 2 is not complete, although `docs/sprin
 - Resource metadata still hard-codes placeholders (`C4`), and the "Why?" explanation endpoint (`get_explanation`) is a stub returning unavailable. Non-DL profiles (`none`, `rdfs-wine-parity`) report `"unknown"` consistency and validation status; `hermit` builds record `"consistent"` when HermiT completes.
 - There is no authentication (`C8`).
 - Default `chromium` browser tests run against a mocked API (`frontend/e2e/fixtures/mockApi.ts`), while the `real-backend` Playwright project (`16` tests) tests against real temporary Wine and Food stores and API.
+- Search matches labels, alternate labels, local names, and exact compact or full IRIs (no substring matching on full IRIs). Page sizes, list lengths, and query lengths are validated against profile limits, deadlines are enforced across traversal, comparison, search, and schema-browsing calls (a single store query cannot be interrupted, so the deadline takes effect when it returns), `compare` returns a bounded sample of shared neighbours with total/truncated metadata, and the five legacy Wine-era query fields (`get_wine`, `search_entities`, `get_neighbors`, `get_relationships`, `expand`) are deprecated.
 
 Details, with file and line references, are in [docs/project-status-2026-11-21.md](docs/project-status-2026-11-21.md).
 
@@ -130,11 +131,11 @@ Other operator commands:
 
 ```powershell
 # Backend
-.\.venv\Scripts\python.exe -m pytest          # 182 tests
+.\.venv\Scripts\python.exe -m pytest          # 260 tests
 .\.venv\Scripts\python.exe -m ruff check .
 
 # Frontend, from frontend\
-npm test                                      # 189 unit tests (vitest)
+npm test                                      # 196 unit tests (vitest)
 npx eslint .
 npm run build
 npx playwright test --project=chromium        # 32 mocked browser tests

@@ -41,6 +41,7 @@ async def test_search_and_relationship_resolvers_use_database_neutral_service() 
             __typename
             id
             label
+            ... on OntologyEntity { kind }
           }
           get_relationships(id: $id) {
             relation
@@ -56,7 +57,12 @@ async def test_search_and_relationship_resolvers_use_database_neutral_service() 
     assert result.errors is None
     assert result.data is not None
     assert result.data["search_entities"] == [
-        {"__typename": "Wine", "id": "wine:demo", "label": "Demo Wine"}
+        {
+            "__typename": "OntologyEntity",
+            "kind": "Wine",
+            "id": "wine:demo",
+            "label": "Demo Wine",
+        }
     ]
     assert {edge["relation"] for edge in result.data["get_relationships"]} == {
         "hasMaker",
@@ -258,3 +264,80 @@ async def test_get_explanation_stub() -> None:
     assert explanation["proof_steps"] == []
     assert explanation["reasoner"] is None
     assert "not yet available" in explanation["message"]
+
+
+async def test_legacy_query_fields_are_deprecated() -> None:
+    result = await schema.execute(
+        """
+        query DeprecatedFields {
+          __type(name: "Query") {
+            fields(includeDeprecated: true) {
+              name
+              isDeprecated
+            }
+          }
+        }
+        """
+    )
+
+    assert result.errors is None
+    assert result.data is not None
+    deprecated = {
+        field["name"]
+        for field in result.data["__type"]["fields"]
+        if field["isDeprecated"]
+    }
+    assert deprecated == {
+        "get_wine",
+        "search_entities",
+        "get_neighbors",
+        "get_relationships",
+        "expand",
+    }
+
+
+async def test_get_entity_returns_ontology_entity_with_kind() -> None:
+    entities, relationships, _ = wine_graph_fixture()
+    service = GraphService(FakeGraphRepository(entities, relationships), get_profile())
+    result = await schema.execute(
+        """
+        query GetEntity($id: ID!) {
+          get_entity(id: $id) {
+            __typename
+            id
+            label
+            ... on OntologyEntity { kind }
+          }
+        }
+        """,
+        variable_values={"id": "region:demo"},
+        context_value={"graph_service": service, "role": "operator"},
+    )
+
+    assert result.errors is None
+    assert result.data is not None
+    entity = result.data["get_entity"]
+    assert entity["__typename"] == "OntologyEntity"
+    assert entity["kind"] == "Region"
+
+
+async def test_get_wine_preserves_wine_typename() -> None:
+    entities, relationships, _ = wine_graph_fixture()
+    service = GraphService(FakeGraphRepository(entities, relationships), get_profile())
+    result = await schema.execute(
+        """
+        query GetWine($id: ID!) {
+          get_wine(id: $id) {
+            __typename
+            id
+            label
+          }
+        }
+        """,
+        variable_values={"id": "wine:demo"},
+        context_value={"graph_service": service, "role": "operator"},
+    )
+
+    assert result.errors is None
+    assert result.data is not None
+    assert result.data["get_wine"]["__typename"] == "Wine"

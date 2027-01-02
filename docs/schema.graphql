@@ -1,5 +1,5 @@
 # GENERATED FILE - do not edit by hand.
-# Snapshot of the public GraphQL schema defined in api/graphql_schema.py, exported 2026-11-28 at commit 4fb5516.
+# Snapshot of the public GraphQL schema defined in api/graphql_schema.py, exported 2026-12-27 at commit 5879460.
 # Regenerate (PowerShell, from the repo root):
 #   .venv\Scripts\python.exe -c "from api.graphql_schema import schema; print(schema.as_str())"
 # and replace everything below this header. Field names are snake_case (auto_camel_case=False).
@@ -67,6 +67,8 @@ type ComparisonResult {
   unique_properties_a: [String!]!
   unique_properties_b: [String!]!
   shared_neighbors: [Entity!]!
+  shared_neighbors_total: Int!
+  shared_neighbors_truncated: Boolean!
 }
 
 interface Entity {
@@ -238,13 +240,13 @@ type PropertyInfoType {
 }
 
 type Query {
-  get_wine(id: ID!): Wine!
+  get_wine(id: ID!): Wine! @deprecated(reason: "Use get_entity instead.")
   get_entity(id: ID!): Entity!
-  search_entities(query: String!): [Entity!]!
-  get_neighbors(id: ID!): [Entity!]!
-  get_relationships(id: ID!): [GraphRelationship!]!
+  search_entities(query: String!): [Entity!]! @deprecated(reason: "Use search instead.")
+  get_neighbors(id: ID!): [Entity!]! @deprecated(reason: "Use expand_graph instead.")
+  get_relationships(id: ID!): [GraphRelationship!]! @deprecated(reason: "Use expand_graph instead.")
   expand_graph(id: ID!, options: TraversalInput = null): GraphExpansion!
-  expand(id: ID!, relation: String!): [Entity!]!
+  expand(id: ID!, relation: String!): [Entity!]! @deprecated(reason: "Use expand_graph instead.")
   find_path(source_id: ID!, target_id: ID!): PathResult!
   compare(id_a: ID!, id_b: ID!): ComparisonResult!
   get_explanation(handle: String!): ExplanationResult!

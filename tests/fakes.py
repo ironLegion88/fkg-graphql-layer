@@ -36,7 +36,12 @@ class FakeGraphRepository:
     async def get_entity(self, entity_id: str) -> GraphEntity | None:
         return self.entities.get(entity_id)
 
-    async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]:
+    async def search_entities(
+        self,
+        query: str,
+        limit: int = 250,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         self.search_queries.append(query)
         normalized = query.casefold()
         return [
@@ -45,9 +50,13 @@ class FakeGraphRepository:
             if normalized in entity.label.casefold() or normalized in entity.id.casefold()
         ][:limit]
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         neighbors: dict[str, GraphEntity] = {}
-        for relationship in await self.get_relationships(entity_id):
+        for relationship in await self.get_relationships(entity_id, deadline=deadline):
             neighbor = (
                 relationship.target
                 if relationship.source.id == entity_id
@@ -60,6 +69,7 @@ class FakeGraphRepository:
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
+        deadline: float | None = None,
     ) -> list[GraphRelationship]:
         traversal = options or TraversalOptions()
         matches = self._matching_relationships(entity_id, traversal)
@@ -108,7 +118,11 @@ class FakeGraphRepository:
             matches.append(relationship)
         return matches
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(
+        self,
+        options: SearchOptions,
+        deadline: float | None = None,
+    ) -> SearchResult:
         # Dummy implementation
         return SearchResult(entities=(), total_matches=0)
 
@@ -118,6 +132,7 @@ class FakeGraphRepository:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         matches = [
             rel

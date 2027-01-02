@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest'
 import { renderToString } from 'react-dom/server'
 import { VisibleGraphTable } from './VisibleGraphTable'
 import type { ExplorerGraph } from '../graph/state'
-import type { GraphEntity, GraphRelationship } from '../interfaces/models'
+import type { ActiveProfile, GraphEntity, GraphRelationship } from '../interfaces/models'
+import { contrastRatio, WCAG_AA_TEXT_CONTRAST } from '../accessibility/contrast'
 
 const wineEntity: GraphEntity = {
   __typename: 'OntologyEntity',
@@ -168,5 +169,79 @@ describe('VisibleGraphTable (GE-008, AX-002, AX-005)', () => {
 
     expect(html).toContain('No relationships visible in graph')
     expect(html).toContain('Search or select an entity from the navigation panel')
+  })
+
+  it('darkens low-contrast and light profile colours for readable entity text', () => {
+    const rowBackgrounds = ['#ffffff', '#f8fafc', '#f0f9ff', '#e0f2fe']
+    const profile: ActiveProfile = {
+      metadata: { title: 'Contrast Test', description: 'Test profile' },
+      prefixes: [],
+      predicates: [],
+      limits: {
+        max_depth: 3,
+        max_nodes: 100,
+        max_edges: 200,
+      },
+      languages: { preferred_languages: ['en'] },
+      reasoning_profile: 'none',
+      build_id: 'build-1',
+      categories: [
+        {
+          name: 'Class',
+          label: 'Class',
+          color: '#287b73',
+          icon: null,
+          class_iris: [],
+        },
+        {
+          name: 'Light',
+          label: 'Light',
+          color: '#fde047',
+          icon: null,
+          class_iris: [wineryEntity.id],
+        },
+        {
+          name: 'Named',
+          label: 'Named',
+          color: 'yellow',
+          icon: null,
+          class_iris: [regionEntity.id],
+        },
+      ],
+    }
+
+    const html = renderToString(
+      <VisibleGraphTable
+        graph={mockGraph}
+        profile={profile}
+        selectedRelationship={rel1}
+        onSelectEntity={vi.fn()}
+      />,
+    )
+
+    const extractEntityColor = (entityId: string): string | undefined => {
+      const escapedId = entityId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = new RegExp(
+        `<span[^>]*class="entity-name"[^>]*title="${escapedId}"[^>]*>`,
+      ).exec(html)
+      expect(match).not.toBeNull()
+      const styleMatch = /style="color:([^"]+)"/.exec(match![0])
+      return styleMatch?.[1]?.trim()
+    }
+
+    const classColor = extractEntityColor(wineEntity.id)
+    expect(classColor).toMatch(/^#[0-9a-f]{6}$/)
+    expect(classColor).not.toBe('#287b73')
+    for (const bg of rowBackgrounds) {
+      expect(contrastRatio(classColor!, bg)!).toBeGreaterThanOrEqual(WCAG_AA_TEXT_CONTRAST)
+    }
+
+    const lightColor = extractEntityColor(wineryEntity.id)
+    expect(lightColor).toMatch(/^#[0-9a-f]{6}$/)
+    for (const bg of rowBackgrounds) {
+      expect(contrastRatio(lightColor!, bg)!).toBeGreaterThanOrEqual(WCAG_AA_TEXT_CONTRAST)
+    }
+
+    expect(extractEntityColor(regionEntity.id)).toBeUndefined()
   })
 })

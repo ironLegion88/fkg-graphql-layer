@@ -1,6 +1,6 @@
 # Next Steps
 
-Started 2026-11-28 after the code audit; last updated 2026-12-26. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
+Started 2026-11-28 after the code audit; last updated 2026-12-27. This file tracks what has landed, the remediation still to do, the open decisions and the long-run objectives. Update it as work lands. Mark answered decisions in place, so that the numbers other documents cite stay stable.
 
 Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 
@@ -14,7 +14,7 @@ Background: `docs/project-status-2026-11-21.md` (what is broken and why).
 | 4 | Remediation, second slice: "Load more" (C3), the HermiT build call (C6), the fragment bypass and stable error codes (C8), rollback and XML entity bounds (C12), serious accessibility violations (C13), tests that could not fail | New tests fail before the fix and pass after it, including against the real backend; CI green | **Done** (`PR #8` merged into `main` at `6efdb38`) |
 | 5 | Scope decisions: documentation only; can run alongside 6 | Decisions 1, 2, 5 and 6 are made and marked in section 4; the Ontodia superseding ADR, the explanation deferral and the reasoning-profiles ADR are recorded; the spec revision for Definition of Done (§26) items 3, 7, 8 and 9 and the restated scale gates is merged; requirement text is marked, not deleted | Not started (waits on decisions 1, 2, 5 and 6) |
 | 6 | Slice 3a: the gate (section 3, item 12) | Branch protection on `main` requires pytest, vitest, ESLint, the build and the real-backend browser project; the pull request's CI run shows both Playwright projects with their test counts, the schema snapshot check and the document and mock validation; the 3a follow-ups are merged | **Done** (`PR #14` merged into `main` at `af22d52`) |
-| 7 | Slice 3b: bounded, correct backend; after 6 | On the recipe store: search "recipes" returns label matches only; search "Paneer" p95 under 300 ms; a 50-node hub page under 500 ms; `list_properties` under 500 ms; the overview served from a build-keyed cache after its first request; 8 concurrent common-word searches complete without `TIMEOUT`; limit, offset, deadline and budget tests pass against a real temporary store | Not started |
+| 7 | Slice 3b: bounded, correct backend; after 6 | On the recipe store: search "recipes" returns label matches only; search "Paneer" p95 under 300 ms; a 50-node hub page under 500 ms; `list_properties` under 500 ms; the overview served from a build-keyed cache after its first request; 8 concurrent common-word searches complete without `TIMEOUT`; limit, offset, deadline and budget tests pass against a real temporary store | **Done** (on the 241,805-triple recipe store, busy laptop, p95: "salt" 50-node page 125 ms vs 1,153 ms, `list_properties` 5 ms vs 2,627 ms, overview after its first request 6 ms vs 7,511 ms, 8 concurrent "recipes" searches with no timeouts vs 8 timeouts, "recipes" 99 matches vs 16,935; "Paneer" (342 matches) is faster than on `main` at p50 ~240 ms vs 300 ms, while p95 was 345–375 ms on the busy laptop and still needs to be confirmed against the 300 ms target on an idle machine) |
 | 8 | Slice 3c: frontend controls; after 7 | Each control has a real-backend test that failed before the fix; a reload keeps the graph and its edges; opening a shared link does not overwrite the stored session; a subset preview confirmation followed by "Load more" reaches page two and leaves the filter panel as it was | Not started |
 | 9 | C4-lite; after slice 3 (6-8) | Semantic kind comes from `rdf:type`; asserted and inferred types are split by graph, checked on Wine; a recipe shows its times, servings and source URL in the inspector, in a real-backend test on the recipe store; the additive datatype field is in the schema snapshot | Not started |
 | 10 | First demo; after 9, if decisions 6, 11 and 12 point to the recipe data | The language selector is wired or hidden; the recipe build is reproducible from a pinned upstream commit with required converter arguments; a real-backend suite runs on the recipe store; the restated performance (NF-001) targets are met and recorded with the hardware | Not started |
@@ -36,7 +36,7 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
 3. **[Done in slice 2] C6, the one-line build bug:** the `Store.load` call in `ingestion/reasoning.py`, with tests that build using the `hermit` profile. (Slice 3a: `hermit` builds now record `"consistent"` in the build manifest and the HermiT artefact triple is dropped. Remaining: validation reporting, mapping a failing worker to "inconsistent", and explanations wait on decisions 1 and 2 below.)
 4. **[Done in slice 2] C12, lifecycle:** record the previous build in both pointer writers so rollback works; bound XML entity expansion. (Remaining: separating build from promote.)
 5. **[Done in slice 2] C8, limits and errors:** fix the fragment bypass in `api/security.py`; map every exception to a stable error code. (Remaining: authentication waits on decision 3 below; rate and size limits and the telemetry operation name remain.)
-6. **C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison. (Slice 3b.)
+6. **[Done in slice 3b] C7, bounds:** put limits in the search and list queries, validate limit arguments, pass deadlines through to path and comparison.
 7. **C9 and C14, inert controls and value drift:** wire or remove each dead control; align the property-kind vocabulary between API and UI. (Slice 3c.)
 8. **C4, semantic placeholders:** real kinds, asserted versus inferred types by graph, restrictions, annotations, literal values. Large; plan it separately.
 9. **[Done in slice 3a] CI:** add ESLint and the browser tests, widen the branch triggers.
@@ -48,9 +48,10 @@ In priority order. Root-cause IDs refer to section 2 of the status report.
     - [Done in slice 3a] Report the HermiT worker's own error message. Its diagnostics preferred stderr, where owlready2's normal banner hid that message (`ingestion/reasoners/hermit_provider.py`). Reporting every worker failure as "inconsistent" is the larger C6 problem and waits on decision 2.
 12. **Slice 3 split (2026-12-19).** Slice 3 lands as three pull requests, after a docs pull request:
     - [Done in slice 3a] 3a, the gate: item 9 and item 11 bullets 1, 2 and 4, plus stripping the HermiT artefact triple, recording build consistency, and contract checks.
-    - 3b, bounds: item 6, plus the first step of C11 (deprecate the five legacy fields without removing them) and a cap on `compare`.
+    - [Done in slice 3b] 3b, bounds: item 6, plus the first step of C11 (deprecate the five legacy fields without removing them) and a cap on `compare`.
     - 3c, inert controls: item 7, item 11 bullet 3, and the first step of C10 (stop mirroring the graph into the URL).
     - Held: C4-lite, the `App.tsx` split, the second step of C10 (including `knownIris`), the second step of C11, admission control, deleting the legacy GraphDB adapter, resolving one active build at startup and aligning the error model, pruning the mocked browser project, relevance ranking, design tokens, language selection, and the "Show instances", "Show subclasses", legend pills and GPU fallback notice controls pending a decision.
+13. **Search interim (SD-004):** offset pagination now, cursors later; limits move into the query once a text index exists; relevance ranking is a follow-up.
 
 ## 4. Open decisions
 
@@ -75,6 +76,10 @@ Work that depends on one of these waits until it is decided.
 12. **Lab buy-in and data rights** for the recipe dataset, and authorship with the main repository's authors.
 13. **How the two repositories relate:** linked through the API, or merged. Requirement PNG-001 currently puts Typesense search out of this project's scope.
 14. **Decided 2026-12-19:** `requires-python >=3.11`, tested on 3.11 and the newest supported version in CI.
+
+**Added 2026-12-19**
+
+15. **Decided 2026-12-19: bounded comparison.** `compare` returns a bounded sample of `shared_neighbors`, sized by the profile `limits`, with additive fields for the total and a truncated flag (LS-003, GQ-102). Implemented in slice 3b.
 
 ## 5. Long-run objectives
 

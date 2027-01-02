@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
@@ -23,6 +23,7 @@ from domain.models import (
     GraphPath,
     GraphPathStep,
     GraphRelationship,
+    PageInfo,
     PathOptions,
     PathResult,
     PathStatus,
@@ -34,7 +35,11 @@ from domain.models import (
     TraversalOptions,
 )
 from domain.ontology_profile import OntologyPackage
-from domain.traversal import paginate_relationships
+from domain.traversal import (
+    InvalidCursorValue,
+    decode_cursor_offset,
+    encode_cursor,
+)
 from services.exceptions import (
     GraphBackendError,
     GraphServiceError,
@@ -116,9 +121,14 @@ class OxigraphGraphRepository:
             return self._profile.prefixes.base_iri + term
         return term
 
-    async def _run_store_call(self, fn: Callable[..., _T], *args: Any) -> _T:
+    async def _run_store_call(
+        self,
+        fn: Callable[..., _T],
+        *args: Any,
+        **kwargs: Any,
+    ) -> _T:
         try:
-            return await asyncio.to_thread(fn, *args)
+            return await asyncio.to_thread(fn, *args, **kwargs)
         except GraphServiceError:
             raise
         except TimeoutError as error:
@@ -129,20 +139,35 @@ class OxigraphGraphRepository:
     async def get_entity(self, entity_id: str) -> GraphEntity | None:
         return await self._run_store_call(self._get_entity, entity_id)
 
-    async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]:
+    async def search_entities(
+        self,
+        query: str,
+        limit: int = 250,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
         if limit <= 0:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             return []
-        return await self._run_store_call(self._search_entities, query, limit)
+        return await self._run_store_call(self._search_entities, query, limit, deadline)
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
         if options.limit <= 0:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             return SearchResult(entities=(), total_matches=0)
-        return await self._run_store_call(self._search, options)
+        return await self._run_store_call(self._search, options, deadline)
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
-        relationships = await self.get_relationships(entity_id)
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        relationships = await self.get_relationships(entity_id, deadline=deadline)
         unique: dict[str, GraphEntity] = {}
         for relationship in relationships:
+            if deadline is not None and time.monotonic() > deadline:
+                raise GraphTimeoutError("The graph operation timed out")
             neighbor = (
                 relationship.target
                 if relationship.source.id == entity_id
@@ -157,6 +182,7 @@ class OxigraphGraphRepository:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         return await self._run_store_call(
             self._get_expansion_preview,
@@ -164,17 +190,20 @@ class OxigraphGraphRepository:
             direction,
             relations,
             include_inferred,
+            deadline,
         )
 
     async def get_relationships(
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
+        deadline: float | None = None,
     ) -> list[GraphRelationship]:
         return await self._run_store_call(
             self._get_relationships,
             entity_id,
             options or TraversalOptions(),
+            deadline=deadline,
         )
 
     async def expand_graph(
@@ -195,6 +224,7 @@ class OxigraphGraphRepository:
         relationships = await self.get_relationships(
             entity_id,
             TraversalOptions(relations=(relation,)),
+            deadline=deadline,
         )
         return [
             relationship.target
@@ -204,10 +234,10 @@ class OxigraphGraphRepository:
         ]
 
     async def find_shortest_path(self, source_id: str, target_id: str, options: PathOptions, deadline: float | None = None) -> PathResult:
-        return await self._run_store_call(self._find_shortest_path, source_id, target_id, options)
+        return await self._run_store_call(self._find_shortest_path, source_id, target_id, options, deadline)
 
     async def compare_entities(self, id_a: str, id_b: str, deadline: float | None = None) -> ComparisonResult:
-        return await self._run_store_call(self._compare_entities, id_a, id_b)
+        return await self._run_store_call(self._compare_entities, id_a, id_b, deadline)
 
     def _get_entity(
 self, entity_id: str) -> GraphEntity | None:
@@ -221,101 +251,204 @@ self, entity_id: str) -> GraphEntity | None:
             description=self._description_for(entity_node),
         )
 
-    def _search_entities(self, query: str, limit: int) -> list[GraphEntity]:
-        searchable_types = []
-        for term in self._profile.search.searchable_classes:
-            iri = self._resolve_iri(term)
-            searchable_types.append(f"<{iri}>")
+    def _exact_search_iri(self, query: str) -> str | None:
+        trimmed = query.strip()
+        if not trimmed or any(ch.isspace() for ch in trimmed):
+            return None
+        if ":" in trimmed:
+            prefix, local = trimmed.split(":", 1)
+            if prefix in self._profile.prefixes.prefixes and local:
+                return self._profile.prefixes.prefixes[prefix] + local
+        if trimmed.lower().startswith(("http://", "https://", "urn:")):
+            return trimmed
+        return None
 
-        if not searchable_types:
+    def _search_label_predicates(self) -> list[str]:
+        configured = self._profile.labels.label_predicates or ("rdfs:label",)
+        terms = dict.fromkeys(
+            (*configured, *self._profile.labels.alternate_label_predicates)
+        )
+        return [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in terms
+        ]
+
+    def _build_search_queries(
+        self,
+        query: str,
+        searchable_types: list[str],
+        *,
+        desc_filter: str = "",
+    ) -> list[tuple[str, dict[Variable, Literal | NamedNode]]]:
+        trimmed = query.strip()
+        if not trimmed:
             return []
 
         type_values = " ".join(searchable_types)
-        sparql = f"""
-            SELECT DISTINCT ?entity ?needle
+        exact_iri = self._exact_search_iri(trimmed)
+        if exact_iri is not None:
+            try:
+                exact_node = NamedNode(exact_iri)
+            except ValueError:
+                return []
+            sparql = f"""
+            SELECT DISTINCT ?entity
             WHERE {{
               VALUES ?entityType {{ {type_values} }}
-              ?entity a ?entityType .
-              OPTIONAL {{ ?entity <{RDFS_LABEL.value}> ?label . }}
-              FILTER(
-                CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) ||
-                (BOUND(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
-              )
+              <{exact_node.value}> a ?entityType .
+              BIND(<{exact_node.value}> AS ?entity)
+              {desc_filter}
             }}
-            ORDER BY LCASE(STR(?entity))
-            LIMIT {int(limit)}
-        """
-        results: list[GraphEntity] = []
-        for solution in self._store.query(
-            sparql,
-            use_default_graph_as_union=True,
-            substitutions={Variable("needle"): Literal(query)},
-        ):
-            entity_node = solution["entity"]
-            if isinstance(entity_node, NamedNode):
-                entity = self._get_entity(entity_node.value)
-                if entity is not None and entity.kind != UNKNOWN_KIND:
-                    results.append(entity)
-        return results
-
-    def _search(self, options: SearchOptions) -> SearchResult:
-        searchable_types = []
-        if options.kinds:
-            for kind in options.kinds:
-                # Assuming kind matches the category name (e.g. "Wine")
-                # Need to match case insensitively since kind could be capitalized differently
-                for cat_name, cat_config in self._profile.categories.items():
-                    if cat_name.lower() == kind.lower():
-                        for class_term in cat_config.class_iris:
-                            iri = self._resolve_iri(class_term)
-                            searchable_types.append(f"<{iri}>")
-        else:
-            for term in self._profile.search.searchable_classes:
-                iri = self._resolve_iri(term)
-                searchable_types.append(f"<{iri}>")
-
-        if not searchable_types:
-            return SearchResult(entities=(), total_matches=0)
-
-        type_values = " ".join(searchable_types)
-        
-        desc_filter = ""
-        if options.require_description:
-            desc_predicates = self._profile.labels.description_predicates or ["http://www.w3.org/2000/01/rdf-schema#comment"]
-            desc_iris = " ".join(f"<{self._resolve_iri(p)}>" for p in desc_predicates)
-            desc_filter = f"""
-              VALUES ?descPredicate {{ {desc_iris} }}
-              ?entity ?descPredicate ?desc .
             """
+            return [(sparql, {})]
 
-        sparql = f"""
+        label_predicates = self._search_label_predicates()
+        first_label, *extra_labels = label_predicates
+        substitutions: dict[Variable, Literal | NamedNode] = {
+            Variable("needle"): Literal(trimmed)
+        }
+        primary_sparql = f"""
             SELECT DISTINCT ?entity ?needle
             WHERE {{
               VALUES ?entityType {{ {type_values} }}
               ?entity a ?entityType .
               {desc_filter}
-              OPTIONAL {{ ?entity <{RDFS_LABEL.value}> ?label . }}
+              OPTIONAL {{
+                ?entity {first_label} ?label .
+              }}
               FILTER(
-                CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) ||
-                (BOUND(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
+                (CONTAINS(LCASE(STR(?entity)), LCASE(STR(?needle))) && CONTAINS(LCASE(IF(STRSTARTS(LCASE(STR(?entity)), "urn:"), REPLACE(STR(?entity), "^.*:", ""), REPLACE(STR(?entity), "^.*[#/]", ""))), LCASE(STR(?needle)))) ||
+                (BOUND(?label) && isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
               )
             }}
-            ORDER BY LCASE(STR(?entity))
         """
-        all_results = []
-        for solution in self._store.query(
-            sparql,
-            use_default_graph_as_union=True,
-            substitutions={Variable("needle"): Literal(options.query)},
-        ):
-            entity_node = solution["entity"]
-            if isinstance(entity_node, NamedNode):
-                entity = self._get_entity(entity_node.value)
-                if entity is not None and entity.kind != UNKNOWN_KIND:
-                    all_results.append(entity)
-                    
-        total_matches = len(all_results)
-        page = all_results[options.offset : options.offset + options.limit]
+        queries: list[tuple[str, dict[Variable, Literal | NamedNode]]] = [
+            (primary_sparql, substitutions)
+        ]
+        for pred in extra_labels:
+            extra_sparql = f"""
+            SELECT DISTINCT ?entity ?needle
+            WHERE {{
+              ?entity {pred} ?label .
+              {desc_filter}
+              FILTER(isLiteral(?label) && CONTAINS(LCASE(STR(?label)), LCASE(STR(?needle))))
+              FILTER EXISTS {{
+                VALUES ?entityType {{ {type_values} }}
+                ?entity a ?entityType .
+              }}
+            }}
+            """
+            queries.append((extra_sparql, substitutions))
+        return queries
+
+    def _query_matching_iris(
+        self,
+        queries: list[tuple[str, dict[Variable, Literal | NamedNode]]],
+        *,
+        deadline: float | None = None,
+    ) -> list[str]:
+        matched: set[str] = set()
+        for sparql, substitutions in queries:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
+            for solution in self._store.query(
+                sparql,
+                use_default_graph_as_union=True,
+                substitutions=substitutions,
+            ):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Search timed out")
+                entity_node = solution["entity"]
+                if isinstance(entity_node, NamedNode):
+                    matched.add(entity_node.value)
+        return sorted(matched, key=lambda iri: (iri.lower(), iri))
+
+    def _search_entities(
+        self,
+        query: str,
+        limit: int,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TimeoutError("Search timed out")
+        if limit <= 0:
+            return []
+        searchable_types = [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in dict.fromkeys(self._profile.search.searchable_classes)
+        ]
+        if not searchable_types:
+            return []
+
+        queries = self._build_search_queries(query, searchable_types)
+        if not queries:
+            return []
+
+        matched_iris = self._query_matching_iris(queries, deadline=deadline)
+        results: list[GraphEntity] = []
+        for entity_iri in matched_iris:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
+            entity = self._get_entity(entity_iri)
+            if entity is not None and entity.kind != UNKNOWN_KIND:
+                results.append(entity)
+                if len(results) >= limit:
+                    break
+        return results
+
+    def _search(self, options: SearchOptions, deadline: float | None = None) -> SearchResult:
+        searchable_terms: list[str] = []
+        if options.kinds:
+            for kind in options.kinds:
+                for cat_name, cat_config in self._profile.categories.items():
+                    if cat_name.lower() == kind.lower():
+                        searchable_terms.extend(cat_config.class_iris)
+        else:
+            searchable_terms.extend(self._profile.search.searchable_classes)
+
+        searchable_types = [
+            f"<{_parse_named_node(self._resolve_iri(term)).value}>"
+            for term in dict.fromkeys(searchable_terms)
+        ]
+        if not searchable_types:
+            return SearchResult(entities=(), total_matches=0)
+
+        desc_filter = ""
+        if options.require_description:
+            desc_predicates = self._profile.labels.description_predicates or (
+                "http://www.w3.org/2000/01/rdf-schema#comment",
+            )
+            desc_iris = " ".join(
+                f"<{_parse_named_node(self._resolve_iri(p)).value}>"
+                for p in dict.fromkeys(desc_predicates)
+            )
+            desc_filter = f"""
+              VALUES ?descPredicate {{ {desc_iris} }}
+              ?entity ?descPredicate ?desc .
+            """
+
+        queries = self._build_search_queries(
+            options.query,
+            searchable_types,
+            desc_filter=desc_filter,
+        )
+        if not queries:
+            return SearchResult(entities=(), total_matches=0)
+
+        # total_matches counts distinct matching IRIs before page hydration;
+        # the page still filters Unknown entities, so totals can differ slightly
+        # if a searchable class falls outside the configured categories.
+        matched_iris = self._query_matching_iris(queries, deadline=deadline)
+
+        total_matches = len(matched_iris)
+        page_iris = matched_iris[options.offset : options.offset + options.limit]
+        page: list[GraphEntity] = []
+        for entity_iri in page_iris:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Search timed out")
+            entity = self._get_entity(entity_iri)
+            if entity is not None and entity.kind != UNKNOWN_KIND:
+                page.append(entity)
         return SearchResult(entities=tuple(page), total_matches=total_matches)
 
     def _get_expansion_preview(
@@ -324,6 +457,7 @@ self, entity_id: str) -> GraphEntity | None:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
         entity_node = _parse_named_node(entity_id)
         from collections import defaultdict
@@ -332,6 +466,8 @@ self, entity_id: str) -> GraphEntity | None:
 
         if direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
             for quad in self._store.quads_for_pattern(entity_node, None, None, None):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Expansion preview timed out")
                 if not include_inferred and quad.graph_name == INFERRED_GRAPH:
                     continue
                 if isinstance(quad.object, NamedNode) and isinstance(quad.predicate, NamedNode):
@@ -341,6 +477,8 @@ self, entity_id: str) -> GraphEntity | None:
 
         if direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
             for quad in self._store.quads_for_pattern(None, None, entity_node, None):
+                if deadline is not None and time.monotonic() > deadline:
+                    raise TimeoutError("Expansion preview timed out")
                 if not include_inferred and quad.graph_name == INFERRED_GRAPH:
                     continue
                 if isinstance(quad.subject, NamedNode) and isinstance(quad.predicate, NamedNode):
@@ -368,55 +506,16 @@ self, entity_id: str) -> GraphEntity | None:
             groups=tuple(groups),
         )
 
-    def _get_relationships(
+    def _iter_relationship_keys(
         self,
         entity_id: str,
         options: TraversalOptions,
         *,
-        apply_limit: bool = True,
         deadline: float | None = None,
-    ) -> list[GraphRelationship]:
+    ) -> Iterator[tuple[str, str, str, str, str, bool]]:
         entity_node = _parse_named_node(entity_id)
         relation_names = options.relations or self._profile.predicates.traversable_predicates
-        entity_cache: dict[str, GraphEntity | None] = {}
-        relationships: dict[tuple[str, str, str], GraphRelationship] = {}
-
-        def entity(iri: str) -> GraphEntity | None:
-            if iri not in entity_cache:
-                entity_cache[iri] = self._get_entity(iri)
-            return entity_cache[iri]
-
-        def create_relationship(source, target, relation_name, predicate_iri, quad):
-            graph_name = quad.graph_name.value if hasattr(quad.graph_name, "value") else "default"
-            is_inferred = quad.graph_name == INFERRED_GRAPH
-            
-            hasher = hashlib.sha256()
-            hasher.update(source.id.encode("utf-8"))
-            hasher.update(predicate_iri.encode("utf-8"))
-            hasher.update(target.id.encode("utf-8"))
-            hasher.update(graph_name.encode("utf-8"))
-            rel_id = hasher.hexdigest()[:16]
-            
-            compact = None
-            for prefix, uri in self._profile.prefixes.prefixes.items():
-                if predicate_iri.startswith(uri):
-                    compact = f"{prefix}:{predicate_iri[len(uri):]}"
-                    break
-            if not compact and predicate_iri.startswith(self._profile.prefixes.base_iri):
-                compact = predicate_iri[len(self._profile.prefixes.base_iri):]
-
-            return GraphRelationship(
-                source=source,
-                target=target,
-                relation=relation_name,
-                relationship_id=rel_id,
-                predicate_iri=predicate_iri,
-                predicate_compact_iri=compact,
-                predicate_label=self._label_for(NamedNode(predicate_iri)),
-                is_inferred=is_inferred,
-                source_graph=graph_name,
-                explanation_handle=None
-            )
+        seen: set[tuple[str, str, str, str]] = set()
 
         for relation_name in relation_names:
             predicate_iri = self._resolve_iri(relation_name)
@@ -429,13 +528,17 @@ self, entity_id: str) -> GraphEntity | None:
                         continue
                     if not isinstance(quad.object, NamedNode):
                         continue
-                    source = entity(entity_id)
-                    target = entity(quad.object.value)
-                    if source is not None and target is not None:
-                        relationship = create_relationship(source, target, relation_name, predicate_iri, quad)
-                        relationships.setdefault(
-                            (source.id, target.id, relation_name, relationship.source_graph), relationship
-                        )
+                    graph_name = (
+                        quad.graph_name.value
+                        if hasattr(quad.graph_name, "value")
+                        else "default"
+                    )
+                    is_inferred = quad.graph_name == INFERRED_GRAPH
+                    key = (entity_id, quad.object.value, relation_name, graph_name)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    yield (entity_id, quad.object.value, relation_name, graph_name, predicate_iri, is_inferred)
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, predicate, entity_node, None):
                     if deadline is not None and time.monotonic() > deadline:
@@ -444,17 +547,123 @@ self, entity_id: str) -> GraphEntity | None:
                         continue
                     if not isinstance(quad.subject, NamedNode):
                         continue
-                    source = entity(quad.subject.value)
-                    target = entity(entity_id)
-                    if source is not None and target is not None:
-                        relationship = create_relationship(source, target, relation_name, predicate_iri, quad)
-                        relationships.setdefault(
-                            (source.id, target.id, relation_name, relationship.source_graph), relationship
-                        )
+                    graph_name = (
+                        quad.graph_name.value
+                        if hasattr(quad.graph_name, "value")
+                        else "default"
+                    )
+                    is_inferred = quad.graph_name == INFERRED_GRAPH
+                    key = (quad.subject.value, entity_id, relation_name, graph_name)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    yield (quad.subject.value, entity_id, relation_name, graph_name, predicate_iri, is_inferred)
+
+    def _collect_relationship_keys(
+        self,
+        entity_id: str,
+        options: TraversalOptions,
+        *,
+        apply_limit: bool = True,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, str, str, bool]]:
+        raw_keys: list[tuple[str, str, str, str, str, bool]] = []
+        for entry in self._iter_relationship_keys(entity_id, options, deadline=deadline):
+            raw_keys.append(entry)
+            if apply_limit and len(raw_keys) >= options.edge_limit:
+                break
+        return raw_keys
+
+    def _build_relationship(
+        self,
+        source: GraphEntity,
+        target: GraphEntity,
+        relation_name: str,
+        predicate_iri: str,
+        source_graph: str,
+        is_inferred: bool,
+        predicate_label_cache: dict[str, str],
+    ) -> GraphRelationship:
+        hasher = hashlib.sha256()
+        hasher.update(source.id.encode("utf-8"))
+        hasher.update(predicate_iri.encode("utf-8"))
+        hasher.update(target.id.encode("utf-8"))
+        hasher.update(source_graph.encode("utf-8"))
+        rel_id = hasher.hexdigest()[:16]
+
+        compact = None
+        for prefix, uri in self._profile.prefixes.prefixes.items():
+            if predicate_iri.startswith(uri):
+                compact = f"{prefix}:{predicate_iri[len(uri):]}"
+                break
+        if not compact and predicate_iri.startswith(self._profile.prefixes.base_iri):
+            compact = predicate_iri[len(self._profile.prefixes.base_iri):]
+
+        if predicate_iri not in predicate_label_cache:
+            predicate_label_cache[predicate_iri] = self._label_for(NamedNode(predicate_iri))
+
+        return GraphRelationship(
+            source=source,
+            target=target,
+            relation=relation_name,
+            relationship_id=rel_id,
+            predicate_iri=predicate_iri,
+            predicate_compact_iri=compact,
+            predicate_label=predicate_label_cache[predicate_iri],
+            is_inferred=is_inferred,
+            source_graph=source_graph,
+            explanation_handle=None,
+        )
+
+    def _get_relationships(
+        self,
+        entity_id: str,
+        options: TraversalOptions,
+        *,
+        apply_limit: bool = True,
+        deadline: float | None = None,
+    ) -> list[GraphRelationship]:
+        entity_cache: dict[str, GraphEntity | None] = {}
+        predicate_label_cache: dict[str, str] = {}
+        relationships: list[GraphRelationship] = []
+
+        def entity(iri: str) -> GraphEntity | None:
+            if iri not in entity_cache:
+                entity_cache[iri] = self._get_entity(iri)
+            return entity_cache[iri]
+
+        for (
+            source_iri,
+            target_iri,
+            relation_name,
+            source_graph,
+            predicate_iri,
+            is_inferred,
+        ) in self._iter_relationship_keys(
+            entity_id,
+            options,
+            deadline=deadline,
+        ):
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            source = entity(source_iri)
+            target = entity(target_iri)
+            if source is None or target is None:
+                continue
+            relationships.append(
+                self._build_relationship(
+                    source,
+                    target,
+                    relation_name,
+                    predicate_iri,
+                    source_graph,
+                    is_inferred,
+                    predicate_label_cache,
+                )
+            )
             if apply_limit and len(relationships) >= options.edge_limit:
                 break
-        values = list(relationships.values())
-        return values[: options.edge_limit] if apply_limit else values
+        return relationships
 
     def _expand_graph(
         self,
@@ -462,16 +671,116 @@ self, entity_id: str) -> GraphEntity | None:
         options: TraversalOptions,
         deadline: float | None = None,
     ) -> GraphExpansion:
+        if options.node_limit <= 0 or options.edge_limit <= 0:
+            raise ValueError("Traversal node and edge limits must be positive")
         center = self._get_entity(entity_id)
         if center is None:
             raise ValueError(f"No graph entity exists with id '{entity_id}'")
-        relationships = self._get_relationships(
+
+        raw_keys = self._collect_relationship_keys(
             entity_id,
             options,
             apply_limit=False,
             deadline=deadline,
         )
-        return paginate_relationships(center, relationships, options)
+        # Match paginate_relationships deduplication (last graph wins for a triple)
+        # and ordering by (relation, source_id, target_id) without hydrating first.
+        deduped = {
+            (source_iri, target_iri, relation_name): (
+                source_iri,
+                target_iri,
+                relation_name,
+                source_graph,
+                predicate_iri,
+                is_inferred,
+            )
+            for source_iri, target_iri, relation_name, source_graph, predicate_iri, is_inferred in raw_keys
+            if source_iri == entity_id or target_iri == entity_id
+        }
+        ordered = sorted(
+            deduped.values(),
+            key=lambda item: (item[2], item[0], item[1]),
+        )
+
+        offset = decode_cursor_offset(entity_id, options)
+        if offset > len(ordered):
+            raise InvalidCursorValue("Graph cursor points beyond the available relationships")
+
+        entity_cache: dict[str, GraphEntity | None] = {entity_id: center}
+        predicate_label_cache: dict[str, str] = {}
+
+        def resolve_entity(iri: str) -> GraphEntity | None:
+            if iri not in entity_cache:
+                entity_cache[iri] = self._get_entity(iri)
+            return entity_cache[iri]
+
+        def hydrate(
+            item: tuple[str, str, str, str, str, bool],
+        ) -> GraphRelationship | None:
+            source_iri, target_iri, relation_name, source_graph, predicate_iri, is_inferred = item
+            source = resolve_entity(source_iri)
+            target = resolve_entity(target_iri)
+            if source is None or target is None:
+                return None
+            return self._build_relationship(
+                source,
+                target,
+                relation_name,
+                predicate_iri,
+                source_graph,
+                is_inferred,
+                predicate_label_cache,
+            )
+
+        page_relationships: list[GraphRelationship] = []
+        page_nodes: dict[str, GraphEntity] = {}
+        next_offset = offset
+        while next_offset < len(ordered) and len(page_relationships) < options.edge_limit:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            item = ordered[next_offset]
+            source_iri, target_iri = item[0], item[1]
+            neighbor_iri = target_iri if source_iri == entity_id else source_iri
+            if (
+                neighbor_iri != entity_id
+                and neighbor_iri not in page_nodes
+                and len(page_nodes) >= options.node_limit
+            ):
+                break
+            relationship = hydrate(item)
+            next_offset += 1
+            if relationship is None:
+                continue
+            if neighbor_iri != entity_id and neighbor_iri not in page_nodes:
+                page_nodes[neighbor_iri] = (
+                    relationship.target if source_iri == entity_id else relationship.source
+                )
+            page_relationships.append(relationship)
+
+        # Confirm a hydratable row actually remains before reporting truncation,
+        # and point the cursor straight at that row so trailing unhydratable
+        # neighbors never produce an empty follow-up page.
+        lookahead = next_offset
+        truncated = False
+        while lookahead < len(ordered):
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Traversal timed out")
+            if hydrate(ordered[lookahead]) is not None:
+                truncated = True
+                break
+            lookahead += 1
+
+        return GraphExpansion(
+            center=center,
+            nodes=tuple(page_nodes.values()),
+            relationships=tuple(page_relationships),
+            page_info=PageInfo(
+                truncated=truncated,
+                next_cursor=(
+                    encode_cursor(entity_id, options, lookahead) if truncated else None
+                ),
+            ),
+        )
 
 
     def _find_shortest_path(
@@ -481,6 +790,9 @@ self, entity_id: str) -> GraphEntity | None:
         options: PathOptions,
         deadline: float | None = None,
     ) -> PathResult:
+        if deadline is not None and time.monotonic() > deadline:
+            return PathResult(status=PathStatus.TIMEOUT, visited_nodes=0)
+
         if source_id == target_id:
             entity = self._get_entity(source_id)
             if entity is None:
@@ -523,6 +835,8 @@ self, entity_id: str) -> GraphEntity | None:
 
             if options.direction in (TraversalDirection.OUTGOING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(current_node, None, None, None):
+                    if deadline is not None and time.monotonic() > deadline:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     if (
                         not options.include_inferred
                         and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
@@ -554,6 +868,8 @@ self, entity_id: str) -> GraphEntity | None:
 
             if options.direction in (TraversalDirection.INCOMING, TraversalDirection.BOTH):
                 for quad in self._store.quads_for_pattern(None, None, current_node, None):
+                    if deadline is not None and time.monotonic() > deadline:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     if (
                         not options.include_inferred
                         and getattr(quad.graph_name, "value", None) == INFERRED_GRAPH.value
@@ -584,11 +900,17 @@ self, entity_id: str) -> GraphEntity | None:
                             )
 
             for next_id, hop_record in neighbors:
+                if deadline is not None and time.monotonic() > deadline:
+                    return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                 if next_id == target_id:
-                    path = self._build_graph_path(
-                        [*path_ids, next_id],
-                        [*path_hops, hop_record],
-                    )
+                    try:
+                        path = self._build_graph_path(
+                            [*path_ids, next_id],
+                            [*path_hops, hop_record],
+                            deadline=deadline,
+                        )
+                    except TimeoutError:
+                        return PathResult(status=PathStatus.TIMEOUT, visited_nodes=len(visited))
                     return PathResult(
                         status=PathStatus.SUCCESS,
                         path=path,
@@ -596,6 +918,11 @@ self, entity_id: str) -> GraphEntity | None:
                     )
 
                 if next_id not in visited:
+                    if len(visited) >= options.visited_node_limit:
+                        return PathResult(
+                            status=PathStatus.BUDGET_EXHAUSTED,
+                            visited_nodes=len(visited),
+                        )
                     visited.add(next_id)
                     queue.append((next_id, path_ids + [next_id], path_hops + [hop_record]))
 
@@ -605,11 +932,17 @@ self, entity_id: str) -> GraphEntity | None:
         self,
         path_ids: list[str],
         hops: list[tuple[str, str, str, str, TraversalDirection, bool, str]],
+        deadline: float | None = None,
     ) -> GraphPath:
         entity_cache: dict[str, GraphEntity] = {}
         pred_labels: dict[str, str] = {}
 
+        def check_deadline() -> None:
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError("Path construction timed out")
+
         def resolve_entity(eid: str) -> GraphEntity:
+            check_deadline()
             if eid not in entity_cache:
                 entity_cache[eid] = self._get_entity(eid) or GraphEntity(
                     id=eid,
@@ -619,6 +952,7 @@ self, entity_id: str) -> GraphEntity | None:
             return entity_cache[eid]
 
         def resolve_pred_label(iri: str) -> str:
+            check_deadline()
             if iri not in pred_labels:
                 pred_labels[iri] = self._label_for(NamedNode(iri))
             return pred_labels[iri]
@@ -656,6 +990,8 @@ self, entity_id: str) -> GraphEntity | None:
         def check_deadline():
             if deadline is not None and time.monotonic() > deadline:
                 raise TimeoutError("Compare timed out")
+
+        check_deadline()
         
         def get_types(node):
             types = set()
@@ -694,21 +1030,27 @@ self, entity_id: str) -> GraphEntity | None:
         neighbors_a = get_neighbors(node_a)
         neighbors_b = get_neighbors(node_b)
         
-        shared_neighbor_ids = neighbors_a.intersection(neighbors_b)
+        shared_neighbor_ids = sorted(neighbors_a.intersection(neighbors_b))
+        sample_limit = self._profile.limits.compare_sample
+        shared_neighbors_total = len(shared_neighbor_ids)
+        shared_neighbors_truncated = shared_neighbors_total > sample_limit
         shared_neighbors = []
-        for n_id in shared_neighbor_ids:
+        for n_id in shared_neighbor_ids[:sample_limit]:
+            check_deadline()
             ent = self._get_entity(n_id)
             if ent:
                 shared_neighbors.append(ent)
-                
+
         return ComparisonResult(
-            common_types=tuple(types_a.intersection(types_b)),
-            unique_types_a=tuple(types_a - types_b),
-            unique_types_b=tuple(types_b - types_a),
-            common_properties=tuple(props_a.intersection(props_b)),
-            unique_properties_a=tuple(props_a - props_b),
-            unique_properties_b=tuple(props_b - props_a),
-            shared_neighbors=tuple(shared_neighbors)
+            common_types=tuple(sorted(types_a.intersection(types_b))),
+            unique_types_a=tuple(sorted(types_a - types_b)),
+            unique_types_b=tuple(sorted(types_b - types_a)),
+            common_properties=tuple(sorted(props_a.intersection(props_b))),
+            unique_properties_a=tuple(sorted(props_a - props_b)),
+            unique_properties_b=tuple(sorted(props_b - props_a)),
+            shared_neighbors=tuple(shared_neighbors),
+            shared_neighbors_total=shared_neighbors_total,
+            shared_neighbors_truncated=shared_neighbors_truncated,
         )
 
     def _kind_for(self, entity: NamedNode) -> SemanticResourceKind:
@@ -754,5 +1096,7 @@ self, entity_id: str) -> GraphEntity | None:
 
 
 def _iri_local_name(iri: str) -> str:
+    if iri.lower().startswith("urn:"):
+        return iri.rsplit(":", maxsplit=1)[-1]
     local_name = iri.rsplit("#", maxsplit=1)[-1]
     return local_name if local_name != iri else iri.rstrip("/").rsplit("/", maxsplit=1)[-1]

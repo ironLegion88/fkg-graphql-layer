@@ -332,6 +332,8 @@ describe('GraphQL Client Queries', () => {
       shared_neighbors: [
         { __typename: 'OntologyEntity', id: 'wine:France', label: 'France', description: null },
       ],
+      shared_neighbors_total: 1,
+      shared_neighbors_truncated: false,
     }
 
     const requestSpy = vi.spyOn(client, 'request').mockResolvedValueOnce({

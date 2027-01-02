@@ -40,6 +40,7 @@ from domain.models import (
 from domain.models import (
     SearchResult as DomainSearchResult,
 )
+from domain.ontology_profile import load_ontology_profile
 from domain.ports import SemanticRepository
 from domain.semantic_models import (
     Annotation,
@@ -55,6 +56,7 @@ from services.exceptions import (
     GraphServiceError,
 )
 from services.graph_service import GraphService
+from services.ontology_service import OntologyService
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,7 @@ class GraphQLContext(TypedDict):
 
     graph_service: GraphService
     semantic_repository: SemanticRepository
+    ontology_service: NotRequired[OntologyService]
     deadline: NotRequired[float]
     role: NotRequired[str]
     active_build_id: NotRequired[str | None]
@@ -249,6 +252,8 @@ class ComparisonResult:
     unique_properties_a: list[str]
     unique_properties_b: list[str]
     shared_neighbors: list[Entity]
+    shared_neighbors_total: int
+    shared_neighbors_truncated: bool
 
 
 @strawberry.type
@@ -501,27 +506,14 @@ def _to_api_expansion_preview(preview: DomainExpansionPreview) -> ExpansionPrevi
     )
 
 
-def _to_api_entity(
-entity: GraphEntity) -> Entity:
+def _to_api_entity(entity: GraphEntity) -> Entity:
     """Convert database-neutral domain objects into stable public GraphQL types."""
-    common = {
-        "id": strawberry.ID(entity.id),
-        "label": entity.label,
-        "description": entity.description,
-    }
-    match entity.kind:
-        case "Wine":
-            return Wine(**common)
-        case "Winery":
-            return Winery(**common)
-        case "Region":
-            return Region(**common)
-        case "Grape":
-            return Grape(**common)
-        case "Unknown":
-            return GenericEntity(**common)
-        case _:
-            return OntologyEntity(kind=entity.kind, **common)
+    return OntologyEntity(
+        id=strawberry.ID(entity.id),
+        label=entity.label,
+        description=entity.description,
+        kind=entity.kind,
+    )
 
 
 def _to_api_relationship(relationship: DomainGraphRelationship) -> GraphRelationship:
@@ -605,11 +597,23 @@ def _graph_service(info: Info[GraphQLContext, None]) -> GraphService:
     return ctx["graph_service"]
 
 
-def _semantic_repository(info: Info[GraphQLContext, None]) -> SemanticRepository:
+def _ontology_service(info: Info[GraphQLContext, None]) -> OntologyService:
     ctx = info.context
     if ctx.get("role") not in ("operator", "anonymous"):
         raise GraphQLError("Unauthorized access", extensions={"code": GraphQLErrorCode.FORBIDDEN.value})
-    return ctx["semantic_repository"]
+    if "ontology_service" in ctx:
+        return ctx["ontology_service"]
+    profile = (
+        ctx["graph_service"].get_active_profile()
+        if "graph_service" in ctx
+        else load_ontology_profile()
+    )
+    return OntologyService(
+        ctx["semantic_repository"],
+        profile,
+        build_id=ctx.get("active_build_id"),
+        enable_cache=False,
+    )
 
 
 def _raise_graphql_error(error: Exception) -> NoReturn:
@@ -672,17 +676,24 @@ async def _resolve_entity(operation: object) -> Entity:
 class Query:
     """Queries exposed to UI and LLM clients."""
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use get_entity instead.")
     async def get_wine(
         self,
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> Wine:
         with _graphql_error_boundary():
-            entity = await _resolve_entity(_graph_service(info).get_wine(str(id)))
-            if not isinstance(entity, Wine):
-                raise GraphQLError("The requested entity is not a wine", extensions={"code": "NOT_FOUND"})
-            return entity
+            entity = await _graph_service(info).get_wine(str(id))
+            if entity.kind != "Wine":
+                raise GraphQLError(
+                    "The requested entity is not a wine",
+                    extensions={"code": GraphQLErrorCode.NOT_FOUND.value},
+                )
+            return Wine(
+                id=strawberry.ID(entity.id),
+                label=entity.label,
+                description=entity.description,
+            )
 
     @strawberry.field
     async def get_entity(
@@ -693,34 +704,43 @@ class Query:
         with _graphql_error_boundary():
             return await _resolve_entity(_graph_service(info).get_entity(str(id)))
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use search instead.")
     async def search_entities(
         self,
         info: Info[GraphQLContext, None],
         query: str,
     ) -> list[Entity]:
         with _graphql_error_boundary():
-            entities = await _graph_service(info).search_entities(query)
+            entities = await _graph_service(info).search_entities(
+                query,
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_entity(entity) for entity in entities]
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def get_neighbors(
         self,
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> list[Entity]:
         with _graphql_error_boundary():
-            entities = await _graph_service(info).get_neighbors(str(id))
+            entities = await _graph_service(info).get_neighbors(
+                str(id),
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_entity(entity) for entity in entities]
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def get_relationships(
         self,
         info: Info[GraphQLContext, None],
         id: strawberry.ID,
     ) -> list[GraphRelationship]:
         with _graphql_error_boundary():
-            relationships = await _graph_service(info).get_relationships(str(id))
+            relationships = await _graph_service(info).get_relationships(
+                str(id),
+                deadline=info.context.get("deadline"),
+            )
             return [_to_api_relationship(relationship) for relationship in relationships]
 
     @strawberry.field
@@ -738,7 +758,7 @@ class Query:
             )
             return _to_api_expansion(expansion)
 
-    @strawberry.field
+    @strawberry.field(deprecation_reason="Use expand_graph instead.")
     async def expand(
         self,
         info: Info[GraphQLContext, None],
@@ -811,6 +831,8 @@ class Query:
                 unique_properties_a=list(result.unique_properties_a),
                 unique_properties_b=list(result.unique_properties_b),
                 shared_neighbors=[_to_api_entity(e) for e in result.shared_neighbors],
+                shared_neighbors_total=result.shared_neighbors_total,
+                shared_neighbors_truncated=result.shared_neighbors_truncated,
             )
 
     @strawberry.field
@@ -879,7 +901,10 @@ class Query:
         iri: str,
     ) -> ResourceMetadataType | None:
         with _graphql_error_boundary():
-            meta = await _semantic_repository(info).get_resource_metadata(iri)
+            meta = await _ontology_service(info).get_resource_metadata(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_resource_metadata(meta)
 
     @strawberry.field
@@ -889,7 +914,10 @@ class Query:
         iri: str,
     ) -> ClassInfoType | None:
         with _graphql_error_boundary():
-            class_info = await _semantic_repository(info).get_class_info(iri)
+            class_info = await _ontology_service(info).get_class_info(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_class_info(class_info)
 
     @strawberry.field
@@ -900,7 +928,11 @@ class Query:
         offset: int = 0,
     ) -> list[ClassInfoType]:
         with _graphql_error_boundary():
-            classes = await _semantic_repository(info).list_classes(limit, offset)
+            classes = await _ontology_service(info).list_classes(
+                limit,
+                offset,
+                deadline=info.context.get("deadline"),
+            )
             return [api_cls for c in classes if (api_cls := _to_api_class_info(c)) is not None]
 
     @strawberry.field
@@ -910,7 +942,10 @@ class Query:
         iri: str,
     ) -> PropertyInfoType | None:
         with _graphql_error_boundary():
-            prop_info = await _semantic_repository(info).get_property_info(iri)
+            prop_info = await _ontology_service(info).get_property_info(
+                iri,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_property_info(prop_info)
 
     @strawberry.field
@@ -921,7 +956,11 @@ class Query:
         offset: int = 0,
     ) -> list[PropertyInfoType]:
         with _graphql_error_boundary():
-            properties = await _semantic_repository(info).list_properties(limit, offset)
+            properties = await _ontology_service(info).list_properties(
+                limit,
+                offset,
+                deadline=info.context.get("deadline"),
+            )
             return [api_prop for p in properties if (api_prop := _to_api_property_info(p)) is not None]
 
     @strawberry.field
@@ -939,6 +978,7 @@ class Query:
                 TraversalDirection(direction.value),
                 tuple(relations or ()),
                 include_inferred,
+                deadline=info.context.get("deadline"),
             )
             return _to_api_expansion_preview(preview)
 
@@ -950,7 +990,10 @@ class Query:
     ) -> SearchResultType:
         with _graphql_error_boundary():
             domain_options = _to_domain_search_options(options)
-            result = await _graph_service(info).search(domain_options)
+            result = await _graph_service(info).search(
+                domain_options,
+                deadline=info.context.get("deadline"),
+            )
             return _to_api_search_result(result)
 
     @strawberry.field
@@ -1017,73 +1060,30 @@ class Query:
         info: Info[GraphQLContext, None],
     ) -> OverviewData:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            profile = _graph_service(info).get_active_profile()
-
-            all_classes = await semantic_repo.list_classes(limit=200, offset=0)
-            sorted_classes = sorted(all_classes, key=lambda c: c.instance_count, reverse=True)[:100]
-
-            class_to_color: dict[str, str] = {}
-            for cat in profile.categories.values():
-                if cat.color:
-                    for term in cat.class_iris:
-                        resolved = (
-                            semantic_repo._resolve_iri(term)
-                            if hasattr(semantic_repo, "_resolve_iri")
-                            else term
-                        )
-                        class_to_color[resolved] = cat.color
-                        class_to_color[term] = cat.color
-
-            clusters: list[OverviewCluster] = []
-            class_iris: set[str] = set()
-            for c in sorted_classes:
-                class_iris.add(c.iri)
-                color = class_to_color.get(c.iri)
-                if not color:
-                    for parent in c.direct_parents:
-                        if parent in class_to_color:
-                            color = class_to_color[parent]
-                            break
-                if not color:
-                    for anc in c.all_ancestors:
-                        if anc in class_to_color:
-                            color = class_to_color[anc]
-                            break
-                if not color:
-                    for cat_name, cat in profile.categories.items():
-                        if cat_name.lower() == c.label.lower() and cat.color:
-                            color = cat.color
-                            break
-
-                clusters.append(
-                    OverviewCluster(
-                        class_iri=c.iri,
-                        label=c.label,
-                        instance_count=c.instance_count,
-                        color=color,
-                    )
-                )
-
-            raw_edges = await semantic_repo.get_inter_class_edges(class_iris, limit=500)
-            edges = [
-                OverviewEdge(
-                    source_class=sc,
-                    target_class=tc,
-                    predicate=p,
-                    count=cnt,
-                )
-                for sc, tc, p, cnt in raw_edges
-            ]
-
-            total_instances = sum(cl.instance_count for cl in clusters)
-            total_relationships = sum(e.count for e in edges)
-
+            overview = await _ontology_service(info).get_overview(
+                deadline=info.context.get("deadline"),
+            )
             return OverviewData(
-                clusters=clusters,
-                edges=edges,
-                total_instances=total_instances,
-                total_relationships=total_relationships,
+                clusters=[
+                    OverviewCluster(
+                        class_iri=cluster.class_iri,
+                        label=cluster.label,
+                        instance_count=cluster.instance_count,
+                        color=cluster.color,
+                    )
+                    for cluster in overview.clusters
+                ],
+                edges=[
+                    OverviewEdge(
+                        source_class=edge.source_class,
+                        target_class=edge.target_class,
+                        predicate=edge.predicate,
+                        count=edge.count,
+                    )
+                    for edge in overview.edges
+                ],
+                total_instances=overview.total_instances,
+                total_relationships=overview.total_relationships,
             )
 
     @strawberry.field
@@ -1094,9 +1094,11 @@ class Query:
         limit: int = 50,
     ) -> list[OntologyEntity]:
         with _graphql_error_boundary():
-            semantic_repo = _semantic_repository(info)
-            bounded_limit = max(1, min(limit, 100))
-            instances = await semantic_repo.get_class_instances(class_iri, limit=bounded_limit)
+            instances = await _ontology_service(info).get_class_instances(
+                class_iri,
+                limit=limit,
+                deadline=info.context.get("deadline"),
+            )
             return [
                 OntologyEntity(
                     id=strawberry.ID(inst.iri),

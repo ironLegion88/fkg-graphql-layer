@@ -113,14 +113,25 @@ async def test_domain_helpers_delegate_to_relationship_data(service: GraphServic
     ]
 
 
-async def test_bounded_expansion_clamps_limits_and_continues_with_cursor(
+async def test_bounded_expansion_rejects_over_limit_and_continues_with_cursor(
     repository: FakeGraphRepository,
     profile,
 ) -> None:
     service = GraphService(repository, profile)
     service._limits = GraphServiceLimits(max_nodes=1, max_edges=2)
-    requested = TraversalOptions(node_limit=100, edge_limit=100)
 
+    with pytest.raises(InvalidTraversalError, match="node_limit"):
+        await service.expand_graph(
+            "wine:demo",
+            TraversalOptions(node_limit=100, edge_limit=2),
+        )
+    with pytest.raises(InvalidTraversalError, match="edge_limit"):
+        await service.expand_graph(
+            "wine:demo",
+            TraversalOptions(node_limit=1, edge_limit=100),
+        )
+
+    requested = TraversalOptions(node_limit=1, edge_limit=2)
     first = await service.expand_graph("wine:demo", requested)
     second = await service.expand_graph(
         "wine:demo",

@@ -55,6 +55,7 @@ import {
   getExpansionPreview,
   fetchOverview,
   fetchClassInstances,
+  MAX_RELATIONS,
 } from './api/graph'
 import { isWebGL2Supported } from './graph/webglDetect'
 import { LazyCosmosOverview } from './graph/LazyCosmosOverview'
@@ -1070,11 +1071,15 @@ function App() {
   }, [handleRedo, handleUndo])
 
   function toggleRelation(relation: string) {
-    setSelectedRelations((current) =>
-      current.includes(relation)
-        ? current.filter((value) => value !== relation)
-        : [...current, relation],
-    )
+    setSelectedRelations((current) => {
+      if (current.includes(relation)) {
+        return current.filter((value) => value !== relation)
+      }
+      if (current.length >= MAX_RELATIONS) {
+        return current
+      }
+      return [...current, relation]
+    })
   }
 
   function changeDirection(value: TraversalDirection) {
@@ -1854,6 +1859,10 @@ function App() {
             <input
               type="checkbox"
               checked={selectedRelations.includes(relation)}
+              disabled={
+                !selectedRelations.includes(relation) &&
+                selectedRelations.length >= MAX_RELATIONS
+              }
               onChange={() => toggleRelation(relation)}
             />
             {relation}

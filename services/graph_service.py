@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import warnings
 from dataclasses import dataclass, replace
 
@@ -23,9 +24,15 @@ from domain.ports import GraphRepository
 from domain.traversal import InvalidCursorValue
 from services.exceptions import (
     EntityNotFoundError,
+    GraphTimeoutError,
     InvalidCursorError,
     InvalidPredicateError,
     InvalidTraversalError,
+)
+from services.validation import (
+    validate_list_length,
+    validate_page,
+    validate_text_length,
 )
 
 
@@ -76,33 +83,68 @@ class GraphService:
             raise EntityNotFoundError(f"No wine exists with id '{entity_id}'")
         return entity
 
-    async def search_entities(self, query: str) -> list[GraphEntity]:
+    async def search_entities(
+        self,
+        query: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        validate_text_length(
+            query,
+            maximum=self._profile.limits.max_query_length,
+            name="search query",
+        )
         normalized_query = query.strip()
         if not normalized_query:
             return []
-        return await self._repository.search_entities(normalized_query)
+        return await self._repository.search_entities(
+            normalized_query,
+            deadline=deadline,
+        )
 
-    async def search(self, options: SearchOptions) -> SearchResult:
+    async def search(
+        self,
+        options: SearchOptions,
+        deadline: float | None = None,
+    ) -> SearchResult:
+        limits = self._profile.limits
+        validate_text_length(
+            options.query,
+            maximum=limits.max_query_length,
+            name="search query",
+        )
+        validate_page(
+            options.limit,
+            options.offset,
+            maximum=limits.page_max,
+            name="search",
+        )
+        validate_list_length(
+            options.kinds,
+            maximum=limits.max_kinds,
+            name="search kinds",
+        )
         normalized_query = options.query.strip()
         if not normalized_query:
             return SearchResult(entities=(), total_matches=0)
-        
-        # apply limits bounds
-        bounded_limit = min(max(options.limit, 1), self._profile.limits.max_nodes)
-        bounded_offset = max(options.offset, 0)
-        
-        bounded_options = SearchOptions(
-            query=normalized_query,
-            limit=bounded_limit,
-            offset=bounded_offset,
-            kinds=options.kinds,
-            require_description=options.require_description
-        )
-        return await self._repository.search(bounded_options)
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]:
+        validated_options = SearchOptions(
+            query=normalized_query,
+            limit=options.limit,
+            offset=options.offset,
+            kinds=options.kinds,
+            require_description=options.require_description,
+        )
+        return await self._repository.search(validated_options, deadline=deadline)
+
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]:
+        if deadline is not None and time.monotonic() > deadline:
+            raise GraphTimeoutError("The graph operation timed out")
         await self.get_entity(entity_id)
-        return await self._repository.get_neighbors(entity_id)
+        return await self._repository.get_neighbors(entity_id, deadline=deadline)
 
     async def get_expansion_preview(
         self,
@@ -110,7 +152,13 @@ class GraphService:
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview:
+        validate_list_length(
+            relations,
+            maximum=self._profile.limits.max_relations,
+            name="relations",
+        )
         await self.get_entity(entity_id)
         requested = [r.strip() for r in relations if r.strip()]
         traversable = self._profile.predicates.traversable_predicates
@@ -125,12 +173,19 @@ class GraphService:
             direction,
             normalized_relations,
             include_inferred,
+            deadline=deadline,
         )
 
-    async def get_relationships(self, entity_id: str) -> list[GraphRelationship]:
+    async def get_relationships(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphRelationship]:
         """Return labelled edges touching an entity in either graph direction."""
+        if deadline is not None and time.monotonic() > deadline:
+            raise GraphTimeoutError("The graph operation timed out")
         await self.get_entity(entity_id)
-        return await self._repository.get_relationships(entity_id)
+        return await self._repository.get_relationships(entity_id, deadline=deadline)
 
     async def expand_graph(
         self,
@@ -200,12 +255,23 @@ self, region_id: str) -> list[GraphEntity]:
         return wines
 
     def _normalize_traversal(self, options: TraversalOptions) -> TraversalOptions:
+        validate_list_length(
+            options.relations,
+            maximum=self._profile.limits.max_relations,
+            name="relations",
+        )
         if options.max_depth <= 0 or options.max_depth > self._limits.max_depth:
             raise InvalidTraversalError(
                 f"max_depth must be between 1 and {self._limits.max_depth}"
             )
-        if options.node_limit <= 0 or options.edge_limit <= 0:
-            raise InvalidTraversalError("node_limit and edge_limit must be positive")
+        if options.node_limit <= 0 or options.node_limit > self._limits.max_nodes:
+            raise InvalidTraversalError(
+                f"node_limit must be between 1 and {self._limits.max_nodes}"
+            )
+        if options.edge_limit <= 0 or options.edge_limit > self._limits.max_edges:
+            raise InvalidTraversalError(
+                f"edge_limit must be between 1 and {self._limits.max_edges}"
+            )
 
         # Validate requested relations against profile's traversable predicates
         requested = [r.strip() for r in options.relations if r.strip()]
@@ -220,6 +286,4 @@ self, region_id: str) -> list[GraphEntity]:
         return replace(
             options,
             relations=relations,
-            node_limit=min(options.node_limit, self._limits.max_nodes),
-            edge_limit=min(options.edge_limit, self._limits.max_edges),
         )

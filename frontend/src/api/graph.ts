@@ -75,6 +75,10 @@ export const client = new GraphQLClient(
   import.meta.env.VITE_GRAPHQL_URL ?? 'http://localhost:8000/graphql',
 )
 
+export const MAX_SEARCH_QUERY_LENGTH = 200
+export const MAX_SEARCH_KINDS = 20
+export const MAX_RELATIONS = 20
+
 const activeProfileQuery = `
   query GetActiveProfile {
     get_active_profile {
@@ -113,18 +117,6 @@ const activeProfileQuery = `
       }
       reasoning_profile
       build_id
-    }
-  }
-`
-
-const searchEntitiesQuery = `
-  query SearchEntities($query: String!) {
-    search_entities(query: $query) {
-      __typename
-      id
-      label
-      description
-      ... on OntologyEntity { kind }
     }
   }
 `
@@ -383,6 +375,8 @@ const compareEntitiesQuery = `
         description
         ... on OntologyEntity { kind }
       }
+      shared_neighbors_total
+      shared_neighbors_truncated
     }
   }
 `
@@ -410,14 +404,6 @@ export function entityKind(entity: GraphEntity): string {
 export async function fetchProfile(): Promise<ActiveProfile> {
   const response = await client.request<{ get_active_profile: ActiveProfile }>(activeProfileQuery)
   return response.get_active_profile
-}
-
-export async function searchEntities(query: string): Promise<GraphEntity[]> {
-  const response = await client.request<{ search_entities: GraphEntity[] }>(
-    searchEntitiesQuery,
-    { query },
-  )
-  return response.search_entities
 }
 
 export async function expandGraph(
@@ -605,7 +591,6 @@ export async function fetchClassInstances(
 /** Every GraphQL document the app sends, keyed by operation name, so tests can validate them against the schema. */
 export const graphDocuments = {
   GetActiveProfile: activeProfileQuery,
-  SearchEntities: searchEntitiesQuery,
   ExpandGraph: expansionQuery,
   ListClasses: listClassesQuery,
   ListProperties: listPropertiesQuery,

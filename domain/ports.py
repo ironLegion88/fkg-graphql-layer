@@ -25,11 +25,24 @@ class GraphRepository(Protocol):
 
     async def get_entity(self, entity_id: str) -> GraphEntity | None: ...
 
-    async def search_entities(self, query: str, limit: int = 250) -> list[GraphEntity]: ...
+    async def search_entities(
+        self,
+        query: str,
+        limit: int = 250,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]: ...
 
-    async def search(self, options: SearchOptions) -> SearchResult: ...
+    async def search(
+        self,
+        options: SearchOptions,
+        deadline: float | None = None,
+    ) -> SearchResult: ...
 
-    async def get_neighbors(self, entity_id: str) -> list[GraphEntity]: ...
+    async def get_neighbors(
+        self,
+        entity_id: str,
+        deadline: float | None = None,
+    ) -> list[GraphEntity]: ...
 
     async def get_expansion_preview(
         self,
@@ -37,12 +50,14 @@ class GraphRepository(Protocol):
         direction: TraversalDirection = TraversalDirection.BOTH,
         relations: tuple[str, ...] = (),
         include_inferred: bool = True,
+        deadline: float | None = None,
     ) -> ExpansionPreview: ...
 
     async def get_relationships(
         self,
         entity_id: str,
         options: TraversalOptions | None = None,
+        deadline: float | None = None,
     ) -> list[GraphRelationship]: ...
 
     async def expand_graph(
@@ -72,10 +87,42 @@ class GraphRepository(Protocol):
 
 
 class SemanticRepository(Protocol):
-    async def get_resource_metadata(self, iri: str) -> ResourceMetadata | None: ...
-    async def get_class_info(self, class_iri: str) -> ClassInfo | None: ...
-    async def get_property_info(self, property_iri: str) -> PropertyInfo | None: ...
-    async def list_classes(self, limit: int = 100, offset: int = 0) -> list[ClassInfo]: ...
-    async def list_properties(self, limit: int = 100, offset: int = 0) -> list[PropertyInfo]: ...
-    async def get_class_instances(self, class_iri: str, limit: int = 50) -> list[ResourceMetadata]: ...
-    async def get_inter_class_edges(self, class_iris: set[str], limit: int = 500) -> list[tuple[str, str, str, int]]: ...
+    async def get_resource_metadata(
+        self,
+        iri: str,
+        deadline: float | None = None,
+    ) -> ResourceMetadata | None: ...
+    async def get_class_info(
+        self,
+        class_iri: str,
+        deadline: float | None = None,
+    ) -> ClassInfo | None: ...
+    async def get_property_info(
+        self,
+        property_iri: str,
+        deadline: float | None = None,
+    ) -> PropertyInfo | None: ...
+    async def list_classes(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[ClassInfo]: ...
+    async def list_properties(
+        self,
+        limit: int = 100,
+        offset: int = 0,
+        deadline: float | None = None,
+    ) -> list[PropertyInfo]: ...
+    async def get_class_instances(
+        self,
+        class_iri: str,
+        limit: int = 50,
+        deadline: float | None = None,
+    ) -> list[ResourceMetadata]: ...
+    async def get_inter_class_edges(
+        self,
+        class_iris: set[str],
+        limit: int = 500,
+        deadline: float | None = None,
+    ) -> list[tuple[str, str, str, int]]: ...

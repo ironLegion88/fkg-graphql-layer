@@ -32,6 +32,7 @@ import {
   type DeepLinkState,
 } from './deepLinks'
 import { SessionManager } from './SessionManager'
+import { entityKind } from '../api/graph'
 import type {
   ActiveProfile,
   GraphEntity,
@@ -143,6 +144,23 @@ describe('Session Schema & Serialization (SE-001, GQ-114)', () => {
       expect(result.session.entities).toEqual(original.entities)
       expect(result.session.relationships).toEqual(original.relationships)
       expect(result.session.selected_id).toBe(original.selected_id)
+    }
+  })
+
+  it('preserves entityKind for deserialized legacy Wine entities', () => {
+    const original = serializeSession({
+      profile_id: 'wine-ontology-v1',
+      build_id: 'build-2026-09-29-wine',
+      entities: mockEntities,
+      relationships: mockRelationships,
+      selected_id: 'wine:ChateauMargaux',
+    })
+
+    const result = deserializeSession(JSON.stringify(original))
+
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(entityKind(result.session.entities['wine:ChateauMargaux'])).toBe('Wine')
     }
   })
 

@@ -19,6 +19,7 @@ from api.graphql_schema import GraphQLContext, schema
 from core.telemetry import TelemetryMiddleware
 from domain.ontology_profile import load_ontology_profile
 from services.graph_service import GraphService
+from services.ontology_service import OntologyService
 from services.repository_factory import create_graph_repository
 
 
@@ -42,14 +43,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     graph_repository = create_graph_repository(profile, client)
     app.state.graph_service = GraphService(graph_repository, profile)
     store = getattr(graph_repository, "_store", None)
-    app.state.semantic_repository = OxigraphSemanticRepository(
+    semantic_repository = OxigraphSemanticRepository(
         profile=profile,
         store=store,
+    )
+    app.state.semantic_repository = semantic_repository
+    app.state.ontology_service = OntologyService(
+        semantic_repository=semantic_repository,
+        profile=profile,
+        build_id=active_build_id,
     )
     app.state.store_open = True
     try:
         yield
     finally:
+        await app.state.ontology_service.close()
         await client.aclose()
         app.state.store_open = False
 
@@ -59,6 +67,7 @@ async def get_graphql_context(request: Request) -> GraphQLContext:
     return {
         "graph_service": request.app.state.graph_service,
         "semantic_repository": request.app.state.semantic_repository,
+        "ontology_service": request.app.state.ontology_service,
         "active_build_id": getattr(request.app.state, "active_build_id", None),
     }
 
